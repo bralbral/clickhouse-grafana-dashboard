@@ -1,0 +1,16 @@
+<?xml version="1.0"?>
+<clickhouse>
+    <!-- Compose only: run test DDL/SYSTEM through docker compose exec. -->
+    <users>
+        <default>
+            <networks replace="replace"><ip>127.0.0.1</ip><ip>::1</ip></networks>
+        </default>
+        <test_admin>
+            <password>test_admin_only</password>
+            <networks><ip>127.0.0.1</ip><ip>::1</ip></networks>
+            <profile>default</profile>
+            <quota>default</quota>
+            <access_management>1</access_management>
+        </test_admin>
+    </users>
+</clickhouse>

@@ -1,0 +1,6 @@
+.env
+.env.grafana
+.idea/
+__pycache__/
+*.pyc
+.cleanup-pending/

@@ -1,0 +1,36 @@
+<?xml version="1.0"?>
+<clickhouse>
+    <profiles>
+        <!-- Query history is required for INSERT errors and SYSTEM command audit. -->
+        <default>
+            <log_queries>1</log_queries>
+            <log_queries_probability>1</log_queries_probability>
+            <log_queries_min_query_duration_ms>0</log_queries_min_query_duration_ms>
+            <log_queries_min_type>QUERY_START</log_queries_min_type>
+            <log_query_settings>1</log_query_settings>
+            <log_query_threads>1</log_query_threads>
+            <log_query_views>1</log_query_views>
+        </default>
+        <monitoring>
+            <!-- readonly=2 allows datasource query settings, but not writes. -->
+            <readonly>2</readonly>
+            <log_queries>0</log_queries>
+            <log_query_threads>0</log_query_threads>
+            <log_query_views>0</log_query_views>
+        </monitoring>
+    </profiles>
+    <users>
+        <grafana_monitor>
+            <!-- Test credentials. Replace before installing outside Compose. -->
+            <password>monitor_test_password</password>
+            <networks><ip>::/0</ip></networks>
+            <profile>monitoring</profile>
+            <quota>default</quota>
+            <grants>
+                <query>GRANT SELECT ON system.*</query>
+                <query>GRANT SHOW TABLES ON *.*</query>
+                <query>GRANT READ ON REMOTE</query>
+            </grants>
+        </grafana_monitor>
+    </users>
+</clickhouse>

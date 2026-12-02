@@ -1,0 +1,17 @@
+<?xml version="1.0"?>
+<clickhouse>
+    <!-- Single-node cluster used by the self-contained Compose test stack. -->
+    <remote_servers>
+        <test-cluster>
+            <shard>
+                <internal_replication>true</internal_replication>
+                <replica>
+                    <host>clickhouse</host>
+                    <port>9000</port>
+                    <user>grafana_monitor</user>
+                    <password>monitor_test_password</password>
+                </replica>
+            </shard>
+        </test-cluster>
+    </remote_servers>
+</clickhouse>

@@ -1,0 +1,439 @@
+apiVersion: 1
+
+# These rules use the Compose cluster name.  Change test-cluster before using
+# this file with an external ClickHouse deployment.
+groups:
+  - orgId: 1
+    name: clickhouse-capacity
+    folder: ClickHouse
+    interval: 1m
+    rules:
+      - uid: clickhouse-low-unreserved-disk
+        title: "ClickHouse: мало свободного места сверх резерва"
+        condition: C
+        for: 5m
+        noDataState: OK
+        execErrState: Alerting
+        annotations:
+          summary: "На одном из ClickHouse-дисков осталось менее 200 GiB сверх keep_free_space."
+          description: "Проверьте system.disks, текущие merges и освобождение места."
+        labels:
+          service: clickhouse
+          component: storage
+          severity: critical
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 600
+              to: 0
+            datasourceUid: clickhouse
+            model:
+              datasource:
+                type: grafana-clickhouse-datasource
+                uid: clickhouse
+              editorType: sql
+              format: 1
+              intervalMs: 60000
+              maxDataPoints: 43200
+              queryType: sql
+              rawSql: |
+                SELECT
+                    hostName() AS host,
+                    name AS disk,
+                    unreserved_space AS value
+                FROM clusterAllReplicas('test-cluster', system.disks)
+                WHERE total_space > 0
+                  AND keep_free_space > 0
+                  AND unreserved_space < 214748364800
+              refId: A
+          - refId: B
+            relativeTimeRange:
+              from: 0
+              to: 0
+            datasourceUid: __expr__
+            model:
+              datasource:
+                type: __expr__
+                uid: __expr__
+              expression: A
+              intervalMs: 1000
+              maxDataPoints: 43200
+              reducer: last
+              refId: B
+              settings:
+                mode: dropNN
+                replaceWithValue: 0
+              type: reduce
+          - refId: C
+            relativeTimeRange:
+              from: 0
+              to: 0
+            datasourceUid: __expr__
+            model:
+              conditions:
+                - evaluator:
+                    params:
+                      - 214748364800
+                    type: lt
+                  operator:
+                    type: and
+                  query:
+                    params:
+                      - C
+                  reducer:
+                    params: []
+                    type: last
+                  type: query
+              datasource:
+                type: __expr__
+                uid: __expr__
+              expression: B
+              intervalMs: 1000
+              maxDataPoints: 43200
+              refId: C
+              type: threshold
+
+  - orgId: 1
+    name: clickhouse-operational
+    folder: ClickHouse
+    interval: 1m
+    rules:
+      - uid: clickhouse-async-insert-errors
+        title: "ClickHouse: ошибки async INSERT"
+        condition: C
+        for: 0s
+        noDataState: OK
+        execErrState: Alerting
+        annotations:
+          summary: "За последние 5 минут есть ошибки async INSERT."
+          description: "Проверьте system.asynchronous_insert_log и ошибки materialized views."
+        labels:
+          service: clickhouse
+          component: async-insert
+          severity: warning
+        data:
+          - refId: A
+            relativeTimeRange: { from: 300, to: 0 }
+            datasourceUid: clickhouse
+            model:
+              datasource: { type: grafana-clickhouse-datasource, uid: clickhouse }
+              editorType: sql
+              format: 1
+              intervalMs: 60000
+              maxDataPoints: 43200
+              queryType: sql
+              rawSql: |
+                SELECT hostName() AS host, database, table, count() AS value
+                FROM clusterAllReplicas('test-cluster', system.asynchronous_insert_log)
+                WHERE event_time >= now() - INTERVAL 5 MINUTE
+                  AND status != 'Ok'
+                GROUP BY host, database, table
+              refId: A
+          - refId: B
+            relativeTimeRange: { from: 0, to: 0 }
+            datasourceUid: __expr__
+            model:
+              datasource: { type: __expr__, uid: __expr__ }
+              expression: A
+              intervalMs: 1000
+              maxDataPoints: 43200
+              reducer: last
+              refId: B
+              settings: { mode: dropNN, replaceWithValue: 0 }
+              type: reduce
+          - refId: C
+            relativeTimeRange: { from: 0, to: 0 }
+            datasourceUid: __expr__
+            model:
+              conditions:
+                - evaluator: { params: [0], type: gt }
+                  operator: { type: and }
+                  query: { params: [C] }
+                  reducer: { params: [], type: last }
+                  type: query
+              datasource: { type: __expr__, uid: __expr__ }
+              expression: B
+              intervalMs: 1000
+              maxDataPoints: 43200
+              refId: C
+              type: threshold
+
+      - uid: clickhouse-sync-insert-errors
+        title: "ClickHouse: ошибки синхронного INSERT"
+        condition: C
+        for: 0s
+        noDataState: OK
+        execErrState: Alerting
+        annotations:
+          summary: "За последние 5 минут есть ошибки синхронного INSERT."
+          description: "Проверьте system.query_log; учитываются initial INSERT с async_insert != 1."
+        labels:
+          service: clickhouse
+          component: insert
+          severity: warning
+        data:
+          - refId: A
+            relativeTimeRange: { from: 300, to: 0 }
+            datasourceUid: clickhouse
+            model:
+              datasource: { type: grafana-clickhouse-datasource, uid: clickhouse }
+              editorType: sql
+              format: 1
+              intervalMs: 60000
+              maxDataPoints: 43200
+              queryType: sql
+              rawSql: |
+                SELECT hostName() AS host, exception_code, count() AS value
+                FROM clusterAllReplicas('test-cluster', system.query_log)
+                WHERE event_time >= now() - INTERVAL 5 MINUTE
+                  AND type IN ('ExceptionBeforeStart', 'ExceptionWhileProcessing')
+                  AND is_initial_query
+                  AND query_kind = 'Insert'
+                  AND Settings['async_insert'] != '1'
+                GROUP BY host, exception_code
+              refId: A
+          - refId: B
+            relativeTimeRange: { from: 0, to: 0 }
+            datasourceUid: __expr__
+            model:
+              datasource: { type: __expr__, uid: __expr__ }
+              expression: A
+              intervalMs: 1000
+              maxDataPoints: 43200
+              reducer: last
+              refId: B
+              settings: { mode: dropNN, replaceWithValue: 0 }
+              type: reduce
+          - refId: C
+            relativeTimeRange: { from: 0, to: 0 }
+            datasourceUid: __expr__
+            model:
+              conditions:
+                - evaluator: { params: [0], type: gt }
+                  operator: { type: and }
+                  query: { params: [C] }
+                  reducer: { params: [], type: last }
+                  type: query
+              datasource: { type: __expr__, uid: __expr__ }
+              expression: B
+              intervalMs: 1000
+              maxDataPoints: 43200
+              refId: C
+              type: threshold
+
+      - uid: clickhouse-merge-debt-growth
+        title: "ClickHouse: устойчивый рост merge debt"
+        condition: C
+        for: 10m
+        noDataState: OK
+        execErrState: Alerting
+        annotations:
+          summary: "За 15 минут число созданных parts превысило сокращение merges более чем на 5 000."
+          description: "Проверьте batching INSERT, размер новых parts, I/O и background merges."
+        labels:
+          service: clickhouse
+          component: mergetree
+          severity: warning
+        data:
+          - refId: A
+            relativeTimeRange: { from: 900, to: 0 }
+            datasourceUid: clickhouse
+            model:
+              datasource: { type: grafana-clickhouse-datasource, uid: clickhouse }
+              editorType: sql
+              format: 1
+              intervalMs: 60000
+              maxDataPoints: 43200
+              queryType: sql
+              rawSql: |
+                SELECT
+                    database,
+                    table,
+                    sumIf(1, event_type = 'NewPart' AND error = 0)
+                      - sumIf(greatest(length(merged_from) - 1, 0), event_type = 'MergeParts' AND error = 0) AS value
+                FROM clusterAllReplicas('test-cluster', system.part_log)
+                WHERE event_time >= now() - INTERVAL 15 MINUTE
+                  AND database NOT IN ('system', 'information_schema', 'INFORMATION_SCHEMA')
+                GROUP BY database, table
+              refId: A
+          - refId: B
+            relativeTimeRange: { from: 0, to: 0 }
+            datasourceUid: __expr__
+            model:
+              datasource: { type: __expr__, uid: __expr__ }
+              expression: A
+              intervalMs: 1000
+              maxDataPoints: 43200
+              reducer: last
+              refId: B
+              settings: { mode: dropNN, replaceWithValue: 0 }
+              type: reduce
+          - refId: C
+            relativeTimeRange: { from: 0, to: 0 }
+            datasourceUid: __expr__
+            model:
+              conditions:
+                - evaluator: { params: [5000], type: gt }
+                  operator: { type: and }
+                  query: { params: [C] }
+                  reducer: { params: [], type: last }
+                  type: query
+              datasource: { type: __expr__, uid: __expr__ }
+              expression: B
+              intervalMs: 1000
+              maxDataPoints: 43200
+              refId: C
+              type: threshold
+
+      - uid: clickhouse-block-device-saturation
+        title: "ClickHouse: block-device saturation"
+        condition: C
+        for: 10m
+        noDataState: OK
+        execErrState: Alerting
+        annotations:
+          summary: "Block device занят более чем на 90% в течение 5 минут."
+          description: "Проверьте I/O queue, await, PSI I/O pressure и конкуренцию INSERT/merge."
+        labels:
+          service: clickhouse
+          component: io
+          severity: warning
+        data:
+          - refId: A
+            relativeTimeRange: { from: 300, to: 0 }
+            datasourceUid: clickhouse
+            model:
+              datasource: { type: grafana-clickhouse-datasource, uid: clickhouse }
+              editorType: sql
+              format: 1
+              intervalMs: 60000
+              maxDataPoints: 43200
+              queryType: sql
+              rawSql: |
+                SELECT
+                    hostName() AS host,
+                    if(key != '', key, replaceRegexpOne(metric, '^BlockActiveTime_', '')) AS device,
+                    100 * greatest(argMax(value, event_time) - argMin(value, event_time), 0)
+                      / greatest(dateDiff('second', min(event_time), max(event_time)), 1) AS value
+                FROM clusterAllReplicas('test-cluster', system.asynchronous_metric_log)
+                WHERE event_time >= now() - INTERVAL 5 MINUTE
+                  AND (metric = 'BlockActiveTime' OR match(metric, '^BlockActiveTime_.+'))
+                GROUP BY host, device
+                HAVING count() > 1
+              refId: A
+          - refId: B
+            relativeTimeRange: { from: 0, to: 0 }
+            datasourceUid: __expr__
+            model:
+              datasource: { type: __expr__, uid: __expr__ }
+              expression: A
+              intervalMs: 1000
+              maxDataPoints: 43200
+              reducer: last
+              refId: B
+              settings: { mode: dropNN, replaceWithValue: 0 }
+              type: reduce
+          - refId: C
+            relativeTimeRange: { from: 0, to: 0 }
+            datasourceUid: __expr__
+            model:
+              conditions:
+                - evaluator: { params: [90], type: gt }
+                  operator: { type: and }
+                  query: { params: [C] }
+                  reducer: { params: [], type: last }
+                  type: query
+              datasource: { type: __expr__, uid: __expr__ }
+              expression: B
+              intervalMs: 1000
+              maxDataPoints: 43200
+              refId: C
+              type: threshold
+
+      - uid: clickhouse-many-parts-partition
+        title: "ClickHouse: слишком много active parts в partition"
+        condition: C
+        for: 10m
+        noDataState: OK
+        execErrState: Alerting
+        annotations:
+          summary: "В partition более 20 000 active parts."
+          description: "Проверьте частоту INSERT, async insert batching и очередь merges."
+        labels:
+          service: clickhouse
+          component: mergetree
+          severity: warning
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 600
+              to: 0
+            datasourceUid: clickhouse
+            model:
+              datasource:
+                type: grafana-clickhouse-datasource
+                uid: clickhouse
+              editorType: sql
+              format: 1
+              intervalMs: 60000
+              maxDataPoints: 43200
+              queryType: sql
+              rawSql: |
+                SELECT
+                    hostName() AS host,
+                    database,
+                    table,
+                    partition,
+                    count() AS value
+                FROM clusterAllReplicas('test-cluster', system.parts)
+                WHERE active
+                  AND database NOT IN ('system', 'information_schema', 'INFORMATION_SCHEMA')
+                GROUP BY host, database, table, partition
+                HAVING value > 20000
+              refId: A
+          - refId: B
+            relativeTimeRange:
+              from: 0
+              to: 0
+            datasourceUid: __expr__
+            model:
+              datasource:
+                type: __expr__
+                uid: __expr__
+              expression: A
+              intervalMs: 1000
+              maxDataPoints: 43200
+              reducer: last
+              refId: B
+              settings:
+                mode: dropNN
+                replaceWithValue: 0
+              type: reduce
+          - refId: C
+            relativeTimeRange:
+              from: 0
+              to: 0
+            datasourceUid: __expr__
+            model:
+              conditions:
+                - evaluator:
+                    params:
+                      - 20000
+                    type: gt
+                  operator:
+                    type: and
+                  query:
+                    params:
+                      - C
+                  reducer:
+                    params: []
+                    type: last
+                  type: query
+              datasource:
+                type: __expr__
+                uid: __expr__
+              expression: B
+              intervalMs: 1000
+              maxDataPoints: 43200
+              refId: C
+              type: threshold

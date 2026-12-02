@@ -1,0 +1,68 @@
+<?xml version="1.0"?>
+<clickhouse>
+    <!-- Monitoring only. No memory, storage, merge or ingestion tuning. -->
+    <!-- Daily partitions; logs expire after seven days. -->
+    <query_log>
+        <database>system</database><table>query_log</table>
+        <partition_by>toYYYYMMDD(event_date)</partition_by>
+        <ttl>event_time + INTERVAL 7 DAY DELETE</ttl>
+        <flush_interval_milliseconds>7500</flush_interval_milliseconds>
+    </query_log>
+    <query_thread_log>
+        <database>system</database><table>query_thread_log</table>
+        <partition_by>toYYYYMMDD(event_date)</partition_by>
+        <ttl>event_time + INTERVAL 7 DAY DELETE</ttl>
+        <flush_interval_milliseconds>7500</flush_interval_milliseconds>
+    </query_thread_log>
+    <query_views_log>
+        <database>system</database><table>query_views_log</table>
+        <partition_by>toYYYYMMDD(event_date)</partition_by>
+        <ttl>event_time + INTERVAL 7 DAY DELETE</ttl>
+        <flush_interval_milliseconds>7500</flush_interval_milliseconds>
+    </query_views_log>
+    <part_log>
+        <database>system</database><table>part_log</table>
+        <partition_by>toYYYYMMDD(event_date)</partition_by>
+        <ttl>event_time + INTERVAL 7 DAY DELETE</ttl>
+        <flush_interval_milliseconds>7500</flush_interval_milliseconds>
+    </part_log>
+    <metric_log>
+        <database>system</database><table>metric_log</table>
+        <partition_by>toYYYYMMDD(event_date)</partition_by>
+        <ttl>event_time + INTERVAL 7 DAY DELETE</ttl>
+        <flush_interval_milliseconds>7500</flush_interval_milliseconds>
+        <collect_interval_milliseconds>1000</collect_interval_milliseconds>
+    </metric_log>
+    <asynchronous_metric_log>
+        <database>system</database><table>asynchronous_metric_log</table>
+        <partition_by>toYYYYMMDD(event_date)</partition_by>
+        <ttl>event_time + INTERVAL 7 DAY DELETE</ttl>
+        <flush_interval_milliseconds>7500</flush_interval_milliseconds>
+    </asynchronous_metric_log>
+    <asynchronous_insert_log>
+        <database>system</database><table>asynchronous_insert_log</table>
+        <partition_by>toYYYYMMDD(event_date)</partition_by>
+        <ttl>event_time + INTERVAL 7 DAY DELETE</ttl>
+        <flush_interval_milliseconds>7500</flush_interval_milliseconds>
+    </asynchronous_insert_log>
+    <background_schedule_pool_log>
+        <database>system</database><table>background_schedule_pool_log</table>
+        <partition_by>toYYYYMMDD(event_date)</partition_by>
+        <ttl>event_time + INTERVAL 7 DAY DELETE</ttl>
+        <flush_interval_milliseconds>7500</flush_interval_milliseconds>
+    </background_schedule_pool_log>
+    <error_log>
+        <database>system</database><table>error_log</table>
+        <partition_by>toYYYYMMDD(event_date)</partition_by>
+        <ttl>event_time + INTERVAL 7 DAY DELETE</ttl>
+        <flush_interval_milliseconds>7500</flush_interval_milliseconds>
+        <collect_interval_milliseconds>1000</collect_interval_milliseconds>
+    </error_log>
+    <text_log>
+        <database>system</database><table>text_log</table>
+        <partition_by>toYYYYMMDD(event_date)</partition_by>
+        <ttl>event_time + INTERVAL 7 DAY DELETE</ttl>
+        <flush_interval_milliseconds>7500</flush_interval_milliseconds>
+        <level>information</level>
+    </text_log>
+</clickhouse>

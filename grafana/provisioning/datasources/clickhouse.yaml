@@ -1,0 +1,22 @@
+apiVersion: 1
+
+datasources:
+  - name: ClickHouse
+    uid: clickhouse
+    type: grafana-clickhouse-datasource
+    access: proxy
+    isDefault: true
+    editable: true
+    jsonData:
+      host: ${CLICKHOUSE_HOST}
+      port: ${CLICKHOUSE_PORT}
+      protocol: ${CLICKHOUSE_PROTOCOL}
+      username: ${CLICKHOUSE_USER}
+      defaultDatabase: ${CLICKHOUSE_DATABASE}
+      configMode: classic
+      dialTimeout: 10
+      queryTimeout: 120
+      validateSql: true
+      enableRowLimit: false
+    secureJsonData:
+      password: ${CLICKHOUSE_PASSWORD}

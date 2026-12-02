@@ -1,0 +1,64 @@
+services:
+  clickhouse:
+    image: "${CLICKHOUSE_IMAGE:-clickhouse/clickhouse-server:26.11.5.8}"
+    container_name: clickhouse-test
+    restart: unless-stopped
+    stop_grace_period: 1m
+    ports:
+      - "${BIND_ADDRESS:-127.0.0.1}:${CLICKHOUSE_HTTP_PORT:-8123}:8123"
+      - "${BIND_ADDRESS:-127.0.0.1}:${CLICKHOUSE_NATIVE_PORT:-9000}:9000"
+    ulimits:
+      nofile:
+        soft: 262144
+        hard: 262144
+    volumes:
+      - clickhouse-data:/var/lib/clickhouse
+      - clickhouse-logs:/var/log/clickhouse-server
+      - ./clickhouse/config.d/compose-cluster.xml:/etc/clickhouse-server/config.d/compose-cluster.xml:ro
+      - ./clickhouse/config.d/monitoring-logs.xml:/etc/clickhouse-server/config.d/monitoring-logs.xml:ro
+      - ./clickhouse/users.d/monitoring.xml:/etc/clickhouse-server/users.d/monitoring.xml:ro
+      - ./clickhouse/users.d/test-admin.xml:/etc/clickhouse-server/users.d/test-admin.xml:ro
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - clickhouse-client --user grafana_monitor --password monitor_test_password --query 'SELECT 1' >/dev/null
+      interval: 5s
+      timeout: 3s
+      retries: 30
+      start_period: 20s
+
+  grafana:
+    image: "${GRAFANA_IMAGE:-grafana/grafana:10.2.3}"
+    container_name: clickhouse-grafana
+    restart: unless-stopped
+    ports:
+      - "${BIND_ADDRESS:-127.0.0.1}:${GRAFANA_PORT:-3000}:3000"
+    environment:
+      GF_SECURITY_ADMIN_USER: "${GRAFANA_ADMIN_USER:-admin}"
+      GF_SECURITY_ADMIN_PASSWORD: "${GRAFANA_ADMIN_PASSWORD:-admin}"
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/clickhouse-ingestion-performance.json
+      CLICKHOUSE_HOST: "${GRAFANA_CLICKHOUSE_HOST:-clickhouse}"
+      CLICKHOUSE_PORT: "${GRAFANA_CLICKHOUSE_PORT:-8123}"
+      CLICKHOUSE_PROTOCOL: "${GRAFANA_CLICKHOUSE_PROTOCOL:-http}"
+      CLICKHOUSE_USER: "${GRAFANA_CLICKHOUSE_USER:-grafana_monitor}"
+      CLICKHOUSE_PASSWORD: "${GRAFANA_CLICKHOUSE_PASSWORD:-monitor_test_password}"
+      CLICKHOUSE_DATABASE: "${GRAFANA_CLICKHOUSE_DATABASE:-default}"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    depends_on:
+      clickhouse:
+        condition: service_healthy
+    volumes:
+      - grafana-data:/var/lib/grafana
+      - ./grafana/plugins/grafana-clickhouse-datasource:/var/lib/grafana/plugins/grafana-clickhouse-datasource:ro
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./grafana/dashboards:/var/lib/grafana/dashboards:ro
+
+volumes:
+  clickhouse-data:
+  clickhouse-logs:
+  grafana-data:
