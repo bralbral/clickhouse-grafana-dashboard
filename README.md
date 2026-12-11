@@ -1,243 +1,253 @@
 # ClickHouse Cluster Monitoring
 
-Готовый [дашборд Grafana](grafana/dashboards/clickhouse-ingestion-performance.json)
-для диагностики кластера ClickHouse: состояние нод и дисков, загрузка и ошибки
-INSERT, parts и merges, текущие запросы, фоновые пулы и очереди Distributed.
-Данные читаются из системных таблиц через `clusterAllReplicas()`. В репозитории
-есть конфиги логирования и Docker Compose для проверки, без настроек тюнинга
-ClickHouse и без внешнего сборщика метрик.
+A ready-to-use [Grafana dashboard](grafana/dashboards/clickhouse-ingestion-performance.json)
+for ClickHouse clusters. Monitor node health, disk space, insert throughput
+and errors, parts and merges, running queries, background pools, and Distributed
+queues. The dashboard reads ClickHouse system tables across replicas using
+`clusterAllReplicas()`. The repository includes logging configuration and a
+Docker Compose test stack. No external metrics collector or ClickHouse
+performance tuning is required.
 
-## Скриншоты
+## Screenshots
 
-Все снимки сделаны на стенде с синтетическими данными. Нажмите на изображение,
-чтобы открыть его в полном размере.
+All screenshots were taken on the test stack with synthetic data. Panel labels
+in the current dashboard are mostly in Russian. Click an image to view it at
+full size.
 
-### 1. Обзор — что сейчас требует внимания?
+### 1. Cluster overview — what needs attention?
 
-Сверху — ответившие и сконфигурированные ноды, минимальный остаток на диске,
-активные merges, скорость загрузки за последние 5 минут и ошибки INSERT за
-выбранный период. Справа — размеры баз с итогом. Ниже — проблемные объекты и
-свободное место по дискам. В примере в список попала заблокированная очередь
-Distributed.
+The top row shows responding and configured nodes, the lowest free disk space,
+active merges, insert throughput over the last five minutes, and INSERT errors
+for the selected time range. On the right are database sizes and their total.
+Below are detected issues and free space by disk. In this example, a blocked
+Distributed queue appears in the issue list.
 
-[![Обзор кластера: карточки показателей, размеры баз, состояние дисков и предупреждение Distributed](docs/screenshots/overview.png)](docs/screenshots/overview.png)
+[![Cluster overview with key metrics, database sizes, disk space, and a Distributed queue warning](docs/screenshots/overview.png)](docs/screenshots/overview.png)
 
-### 2. Distributed и фоновые пулы — почему очередь не отправляется?
+### 2. Distributed queues and background pools — why is data not being sent?
 
-Красное **«Заблокировано»** означает, что отправка этой очереди сейчас
-заблокирована. Рядом видны ожидающие файлы, их объём и последние ошибки.
-Журнал `SYSTEM STOP / START` ниже показывает, кто выполнил команды за выбранный
-период, но не заменяет текущий статус. Внизу — число активных задач и лимиты
-пулов, а также задачи scheduler со статусом выполнения.
+The red **Blocked** status (`Заблокировано`) means that sends are currently
+blocked for that queue. The table also shows pending files, their size, and
+recent errors. The `SYSTEM STOP / START` audit log below shows who ran commands
+in the selected time range; it does not replace the live queue status. The
+bottom panels show active tasks, pool capacity, and scheduler task states.
 
-[![Текущее состояние отправки Distributed, журнал STOP и START, таблицы фоновых задач](docs/screenshots/distributed.png)](docs/screenshots/distributed.png)
+[![Live Distributed queue status, STOP and START audit log, and background task tables](docs/screenshots/distributed.png)](docs/screenshots/distributed.png)
 
-### 3. Загрузка — сколько записали и как собираются async-батчи?
+### 3. Ingestion — how much was written, and how are async inserts batched?
 
-Карточки разделяют успешные sync и async INSERT по количеству и объёму.
-Графики показывают скорость создания и слияния parts, объём записи в parts,
-входящий async-поток и batching. В правом нижнем графике скорость запросов и
-flush читается по левой оси, а число запросов на flush — по правой. Все эти
-панели показывают данные за выбранный период.
+The cards show counts and volumes for successful synchronous and asynchronous
+inserts separately. The charts show part creation and merge rates, bytes
+written to parts, incoming async insert traffic, and batching. In the bottom-right
+chart, read request and flush rates on the left axis and requests per flush on
+the right. All of these panels use the selected time range.
 
-[![Карточки sync и async INSERT и графики parts, входящего потока и batching](docs/screenshots/ingestion.png)](docs/screenshots/ingestion.png)
+[![Synchronous and asynchronous INSERT counters and charts for parts, incoming traffic, and batching](docs/screenshots/ingestion.png)](docs/screenshots/ingestion.png)
 
-### 4. Хранение — какие базы и таблицы занимают больше места?
+### 4. Storage — which databases and tables use the most space?
 
-Верхняя таблица ранжирует базы по физическому объёму активных parts на всех
-репликах. Видны доля базы, число строк и parts. Ниже — детализация по
-таблицам и partitions. `stored_from` и `stored_to` — диапазон по метаданным
-текущих parts, если доступен; это не история размера и не диапазон Grafana.
+The top table ranks databases by the physical size of active parts across all
+replicas and shows each database's share, row count, and part count. The bottom
+table breaks storage down by table and includes partition counts. Where
+available, `stored_from` and `stored_to` show the data range reported by current
+part metadata. They are not a size history or the Grafana time range.
 
-[![Рейтинг баз по размеру на диске и детализация объёма и диапазона данных по таблицам](docs/screenshots/storage.png)](docs/screenshots/storage.png)
+[![Database ranking by disk usage and a per-table breakdown of size and data ranges](docs/screenshots/storage.png)](docs/screenshots/storage.png)
 
-## Совместимость
+## Compatibility
 
-| Компонент | Требование |
+| Component | Requirement |
 | --- | --- |
-| ClickHouse | **26.11+** на всех опрашиваемых узлах. Стенд проверен на **26.11.5.8**. |
-| Grafana | Проверено на **10.2.3**, эта версия закреплена в Compose. |
-| Коннектор | Официальный [ClickHouse datasource for Grafana](https://grafana.com/grafana/plugins/grafana-clickhouse-datasource/), ID `grafana-clickhouse-datasource`, проверенная версия **4.14.0**. |
+| ClickHouse | **26.11+** on all monitored nodes. The test stack was verified on **26.11.5.8**. |
+| Grafana | Tested on **10.2.3**, the version pinned in Compose. |
+| Data source plugin | Official [ClickHouse data source for Grafana](https://grafana.com/grafana/plugins/grafana-clickhouse-datasource/), ID `grafana-clickhouse-datasource`, tested with **4.14.0**. |
 
-Для ручного импорта сначала установите коннектор. Для Grafana 10.2.3 используйте
-ветку **4.14**: коннектор 4.15+ требует Grafana 11.6+. Compose уже содержит
-коннектор 4.14.0 с backend для **Linux AMD64**, скачивать его при запуске не нужно.
+Install the plugin before importing the dashboard manually. With Grafana
+10.2.3, use the **4.14** plugin series: plugin versions 4.15 and later require
+Grafana 11.6 or later. The Compose setup bundles plugin 4.14.0 with a backend
+binary for **Linux AMD64**; no plugin download is needed at startup.
 
-## Запуск стенда
+## Start the test stack
 
 ```bash
 cp grafana.env.example .env.grafana
 docker compose --env-file .env.grafana up -d --wait
 ```
 
-Откройте [дашборд](http://127.0.0.1:3000/d/clickhouse-ingestion-performance)
-(`admin` / `admin`). Datasource `ClickHouse`, dashboard и одновузловой
-`test-cluster` создаются автоматически. При занятом порте 3000 задайте
-`GRAFANA_PORT=3001` в `.env.grafana`. Порты по умолчанию привязаны к `127.0.0.1`;
-тестовые пароли нельзя использовать для публичного или production-доступа.
+Open the [dashboard](http://127.0.0.1:3000/d/clickhouse-ingestion-performance)
+and sign in with `admin` / `admin`. The `ClickHouse` data source, dashboard,
+and single-node `test-cluster` are provisioned automatically. If port 3000 is
+already in use, set `GRAFANA_PORT=3001` in `.env.grafana`. Ports bind to
+`127.0.0.1` by default. Do not use the test passwords for public or production
+access.
 
-Мониторинг выполняется от `grafana_monitor`; `test_admin` нужен только для
-тестового DDL и команд `SYSTEM` внутри контейнера. Данные и логи остаются
-в volumes после `docker compose --env-file .env.grafana down`. Ключ `-v`
-удалит **все данные стенда**.
+Monitoring runs as `grafana_monitor`. The `test_admin` user is only for test DDL
+and `SYSTEM` commands inside the container. Data and logs remain in Docker
+volumes after `docker compose --env-file .env.grafana down`. Adding `-v` removes
+**all test-stack data**.
 
-## Подключение своего кластера
+## Connect your own cluster
 
-1. Подготовьте логи и права на **каждом** узле по инструкции ниже.
-2. В Grafana создайте datasource типа **ClickHouse** с read-only пользователем.
-   Узел, к которому подключается Grafana, должен видеть выбранный кластер в
-   `system.clusters` и иметь доступ к его репликам. Учётные записи маршрута
-   к репликам тоже должны иметь права чтения нужных системных таблиц.
-3. В **Dashboards → New → Import** загрузите
+1. Configure logging and permissions on **every node** as described below.
+2. In Grafana, create a **ClickHouse** data source with a read-only user. The
+   node Grafana connects to must list the selected cluster in `system.clusters`
+   and be able to reach its replicas. The accounts used for replica connections
+   must also have read access to the required system tables.
+3. Go to **Dashboards → New → Import**, upload
    [`clickhouse-ingestion-performance.json`](grafana/dashboards/clickhouse-ingestion-performance.json),
-   выберите datasource и затем нужный `Cluster` на дашборде.
+   select the data source, and then select the appropriate `Cluster` on the dashboard.
 
-Для независимых подключений импортируйте отдельные копии. В каждой задайте
-уникальные верхнеуровневые `uid` и `title`, оставив `id: null`. Например:
+For independent connections, import separate copies. Give each copy a unique
+top-level `uid` and `title`, and leave `id: null`. For example:
 
-| Dashboard UID | Datasource UID | Cluster |
+| Dashboard UID | Data source UID | Cluster |
 | --- | --- | --- |
 | `clickhouse-monitoring-prod-eu` | `clickhouse-production-eu` | `production-eu` |
 | `clickhouse-monitoring-prod-us` | `clickhouse-production-us` | `production-us` |
 
-Имя файла и UID `clickhouse-ingestion-performance` сохранены для совместимости
-с прежними установками; название в UI — **ClickHouse cluster monitoring**.
+The original filename and dashboard UID `clickhouse-ingestion-performance`
+are retained for existing installations. The title in Grafana is
+**ClickHouse cluster monitoring**.
 
-## Настройка логов и прав ClickHouse
+## Configure ClickHouse logging and permissions
 
-На каждом узле добавьте [`monitoring-logs.xml`](clickhouse/config.d/monitoring-logs.xml)
-в `/etc/clickhouse-server/config.d/`. Настройки профилей и пример read-only
-пользователя находятся в [`monitoring.xml`](clickhouse/users.d/monitoring.xml)
-для `/etc/clickhouse-server/users.d/`. Перед установкой адаптируйте разрешённые
-сети, пароль и права к своей политике. `compose-cluster.xml` и `test-admin.xml`
-предназначены **только для стенда**.
+On every node, put [`monitoring-logs.xml`](clickhouse/config.d/monitoring-logs.xml)
+in `/etc/clickhouse-server/config.d/`. Profile settings and a sample read-only
+user are in [`monitoring.xml`](clickhouse/users.d/monitoring.xml), for
+`/etc/clickhouse-server/users.d/`. Adapt the allowed networks, password, and
+permissions to your environment before installing it. `compose-cluster.xml`
+and `test-admin.xml` are **for the test stack only**.
 
-### Серверные секции логов
+### Server log sections
 
-В `config.d` включите следующие системные логи:
+Enable the following system logs in `config.d`:
 
-| Секция XML / таблица в `system` | Назначение |
+| XML section / `system` table | Purpose |
 | --- | --- |
-| `query_log` | Ошибки sync INSERT, история запросов, аудит `SYSTEM STOP / START`. |
-| `part_log` | Создание parts, merges, ошибки операций с parts. |
-| `metric_log` | Серверные метрики и ProfileEvents; `collect_interval_milliseconds=1000` в примере. |
-| `asynchronous_metric_log` | OS и block-device метрики. Нужна колонка `key` с именем устройства. |
-| `asynchronous_insert_log` | Результаты async INSERT и flush. |
-| `background_schedule_pool_log` | Выполнения и ошибки фоновых задач. |
-| `error_log` | История счётчиков ошибок; сбор раз в секунду в примере. |
-| `text_log` | Сообщения сервера. В примере `level=information`, панель показывает warning и выше. |
-| `query_thread_log`, `query_views_log` | Дополнительная диагностика потоков запросов и materialized views; панели от них не зависят. |
+| `query_log` | Synchronous INSERT errors, query history, and `SYSTEM STOP / START` audit. |
+| `part_log` | Part creation, merges, and errors from part operations. |
+| `metric_log` | Server metrics and ProfileEvents. The sample sets `collect_interval_milliseconds=1000`. |
+| `asynchronous_metric_log` | OS and block-device metrics. The `key` column must contain the device name. |
+| `asynchronous_insert_log` | Async INSERT and flush results. |
+| `background_schedule_pool_log` | Background task runs and failures. |
+| `error_log` | Error counter history. The sample collects it once a second. |
+| `text_log` | Server messages. The sample uses `level=information`; the panel displays warnings and more severe messages. |
+| `query_thread_log`, `query_views_log` | Optional diagnostics for query threads and materialized views. Dashboard panels do not depend on them. |
 
-Приложенный конфиг задаёт `partition_by=toYYYYMMDD(event_date)`, TTL **7 дней**
-и `flush_interval_milliseconds=7500`. Логи могут появляться с задержкой и
-содержать SQL, адреса и другие чувствительные данные — ограничьте доступ и
-проверьте объём хранения. При смене TTL/схемы сервер может оставить прежние
-таблицы с числовым суффиксом; новый TTL на них не распространяется.
+The included configuration sets `partition_by=toYYYYMMDD(event_date)`, a
+**seven-day TTL**, and `flush_interval_milliseconds=7500`. Log rows can appear
+with a delay and may contain SQL, addresses, or other sensitive information.
+Restrict access and check storage usage. When the TTL or schema changes,
+ClickHouse may retain older log tables with numeric suffixes; the new TTL does
+not apply to those tables.
 
-### Настройки профилей
+### User profile settings
 
-Включайте их у **пользователей, выполняющих запросы и SYSTEM-команды**, а не
-только у datasource. Если используются отдельные профили, проверьте их
-эффективные значения в `system.settings` под соответствующей учёткой.
+Enable logging for the **users that run queries and SYSTEM commands**, not just
+for the Grafana data source user. If you use separate profiles, check the
+effective values in `system.settings` while connected as the relevant user.
 
-| Настройка | Значение | Зачем |
+| Setting | Value | Purpose |
 | --- | --- | --- |
-| `log_queries` | `1` | Писать историю и ошибки запросов. |
-| `log_queries_probability` | `1` | Не пропускать запросы из-за sampling. |
-| `log_queries_min_query_duration_ms` | `0` | Не отбрасывать быстрые команды и ошибки. |
-| `log_queries_min_type` | `QUERY_START` | Не отфильтровывать `QueryFinish` и записи об исключениях. |
-| `log_query_settings` | `1` | Сохранять `Settings`, в том числе для разделения sync/async INSERT. |
-| `log_query_threads` | `1` при подробном сборе | Заполнять `query_thread_log`. |
-| `log_query_views` | `1` при подробном сборе | Заполнять `query_views_log`. |
+| `log_queries` | `1` | Record query history and errors. |
+| `log_queries_probability` | `1` | Do not skip queries due to sampling. |
+| `log_queries_min_query_duration_ms` | `0` | Keep short commands and errors. |
+| `log_queries_min_type` | `QUERY_START` | Include `QueryFinish` and exception records. |
+| `log_query_settings` | `1` | Log `Settings`, including those used to distinguish sync from async inserts. |
+| `log_query_threads` | `1` for detailed logging | Populate `query_thread_log`. |
+| `log_query_views` | `1` for detailed logging | Populate `query_views_log`. |
 
-Для Grafana пример выдаёт `SELECT ON system.*`, `SHOW TABLES` (видимость таблиц
-в очередях) и `READ ON REMOTE` (кластерные запросы), устанавливает `readonly=2`
-и отключает логирование самих запросов мониторинга. Для production ограничьте
-SELECT таблицами, которые реально используются, и не выдавайте Grafana права
-на запись или `SYSTEM STOP/START`.
+The sample grants Grafana `SELECT ON system.*`, `SHOW TABLES` (so tables are
+visible in queues), and `READ ON REMOTE` (for cluster queries). It sets
+`readonly=2` and disables logging for monitoring queries themselves. In
+production, limit `SELECT` to the tables the dashboard uses, and do not grant
+Grafana write or `SYSTEM STOP/START` privileges.
 
-Примените конфиг, вызовите `SYSTEM RELOAD CONFIG` и `SYSTEM FLUSH LOGS` от
-администратора. Проверьте на нодах, что целевые таблицы появились, имеют нужный
-TTL (`system.tables.engine_full`) и получают новые строки при соответствующих
-событиях. Если серверные секции логов не инициализировались после reload,
-потребуется перезапуск узла. Дашборд не включает `async_insert` и не меняет
-режим загрузки.
+After installing the configuration, run `SYSTEM RELOAD CONFIG` and
+`SYSTEM FLUSH LOGS` as an administrator. On each node, verify that the expected
+tables exist, have the correct TTL (`system.tables.engine_full`), and receive
+new rows when the corresponding events occur. If the server log sections are
+not initialized after a reload, restart the node. The dashboard does not enable
+`async_insert` or change how your data is ingested.
 
-## Как читать дашборд
+## Read the dashboard
 
-- **Обзор**: ответившие/сконфигурированные ноды, остаток диска, parts, скорость
-  INSERT за последние 5 минут, ошибки за период и размеры баз. Размеры
-  физические по всем репликам, не уникальный логический объём. Длинный список
-  баз прокручивается внутри панели; общий итог внизу.
-- **Требует внимания**: реальные блокировки Distributed, ошибки, проблемные
-  реплики и очереди. Пустой список означает отсутствие находок **по этим
-  проверкам**, а не гарантию, что все ноды и логи доступны.
-- **Distributed: очередь отправки сейчас**: красное **«Заблокировано»** —
-  `system.distribution_queue.is_blocked=1`. «Блокировки нет» не гарантирует
-  доставку. Смотрите ожидающие файлы/байты и последнюю ошибку. До первого
-  буферизованного INSERT строки очереди может не быть.
-- **SYSTEM STOP / START: история команд**: кто, когда, где и с каким
-  результатом запустил команду. Это аудит за выбранный период, а не список
-  текущих блокировок merges, fetches и репликации. Нулевая активность пула
-  сама по себе не говорит, что работу остановили.
-- **Фоновые пулы**: текущие активные задачи и лимиты, флаги scheduler-задач
-  и история выполнений. CPU, I/O, merges, запросы и реплики — отдельные секции;
-  история ошибок, диагностика узлов, Kafka и индексы свёрнуты по умолчанию.
+- **Cluster overview:** responding and configured nodes, free disk space,
+  parts, insert throughput over the last five minutes, errors in the selected
+  period, and database sizes. Sizes are physical totals across replicas, not
+  deduplicated logical sizes. Scroll inside the database panel for longer lists;
+  the total is at the bottom.
+- **Needs attention:** blocked Distributed queues, errors, and issues with
+  replicas and queues. An empty result means **these checks found no issues**;
+  it does not guarantee that all nodes and logs are available.
+- **Distributed send queue:** a red **Blocked** status means
+  `system.distribution_queue.is_blocked=1`. **Not blocked** does not guarantee
+  delivery. Check pending files and bytes, and the latest error. A queue may
+  have no row before the first buffered INSERT.
+- **SYSTEM STOP / START audit:** who ran a command, when and where it ran, and
+  whether it succeeded. This is an audit for the selected period, not a list
+  of currently blocked merges, fetches, or replication tasks. An idle pool
+  does not by itself mean that work was stopped.
+- **Background pools:** active tasks, capacity, scheduler flags, and task
+  history. CPU, I/O, merges, queries, and replicas have their own sections.
+  Error history, node diagnostics, Kafka, and indexes are collapsed by default.
 
-Табличные панели учитывают **Database/Table regex**. Общесерверные метрики,
-активные запросы и аудит SYSTEM — без этих фильтров. Живые таблицы показывают
-снимок на текущий момент, а история зависит от диапазона и TTL. Ошибки INSERT
-включают sync и async, но не заменяют журнал клиента при сетевых сбоях.
+Table-specific panels honor the **Database/Table regex** filters. Server-wide
+metrics, active queries, and the SYSTEM audit do not use these filters. Live
+panels show current state; historical panels depend on the selected time range
+and log retention. INSERT errors include sync and async failures recorded by
+the server, but do not replace client logs for network failures.
 
-## Как обновлять дашборд
+## Update the dashboard
 
-**Ручной импорт в Grafana:**
+**Manual import in Grafana:**
 
-1. Экспортируйте JSON текущего экземпляра в резервную копию. Запишите его
-   **UID, папку, datasource и Cluster**. Не меняйте настройки подключения.
-2. Возьмите новый JSON из репозитория, задайте **тот же UID и title** нужного
-   экземпляра, оставьте `id: null`. Импортируйте в его папку, явно выберите
-   существующий datasource и подтвердите overwrite.
-3. Проверьте `Cluster` и сохраните нужные значения переменных. Проверьте, что
-   обзор и исторические панели получают данные. При необходимости верните
-   старый JSON с тем же UID из резервной копии.
+1. Export the current dashboard JSON as a backup. Note its **UID, folder,
+   data source, and Cluster**. Leave the connection settings unchanged.
+2. Take the new JSON from the repository, set the **same UID and title** as the
+   dashboard you want to update, and leave `id: null`. Import it into the same
+   folder, explicitly select the existing data source, and confirm overwrite.
+3. Confirm the `Cluster` selection and save the intended variable values. Check
+   that the overview and historical panels receive data. To roll back, import
+   the backup with the same UID.
 
-Перезапись не меняет хост, пароль или настройки datasource. Она заменяет
-панели и их привязки, поэтому локальные изменения и выбранные значения
-переменных могут потеряться. Для **параллельного просмотра** новой версии
-импортируйте её с **новым UID и названием**, без overwrite.
+Overwriting the dashboard does not change the data source host, password, or
+settings. It replaces the panels and their data source bindings, so local edits
+and saved variable values may be lost. To **preview a new version side by side**,
+import it with a **new UID and title** without overwriting the existing one.
 
-**Provisioning / Compose:** замените JSON в смонтированном `grafana/dashboards/`
-и сохраните UID. Grafana перечитает файл (в стенде интервал 10 секунд).
-Для отдельных кластеров храните по JSON на экземпляр: его `uid/title`, свой
-`DS_CLICKHOUSE.current` и `options` (UID datasource в `value`, имя в `text`),
-и `cluster.current` (имя кластера в `value` и `text`). Ссылки `${DS_CLICKHOUSE}`
-в панелях оставляйте как есть. Применяйте эти подстановки поверх каждой новой
-версии; не кладите несколько JSON с одинаковым UID в provisioning.
-Если менялись XML логов или права, разверните их **до** обновления дашборда.
+**Provisioning / Compose:** replace the JSON in the mounted `grafana/dashboards/`
+directory and keep the UID. Grafana rereads the file every 10 seconds in the test
+stack. For separate clusters, keep one JSON file per dashboard, with its own
+`uid` and `title`, `DS_CLICKHOUSE.current` and `options` (data source UID in
+`value`, display name in `text`), and `cluster.current` (cluster name in `value`
+and `text`). Keep `${DS_CLICKHOUSE}` references in the panels. Reapply these
+values to each new version, and do not provision multiple files with the same
+UID. Deploy any logging XML or permission changes **before** updating the dashboard.
 
-## Проверки
+## Run the checks
 
 ```bash
-# Структура JSON, конфиги, SQL-тесты на искусственных данных:
+# Validate the dashboard structure and configuration, and run SQL tests on fixtures:
 CLICKHOUSE_TEST_CONTAINER=clickhouse-test \
   python3 -m unittest discover -s scripts -p 'test_*.py'
 
-# Все запросы через Grafana, включая свёрнутые секции:
+# Run all dashboard queries through Grafana, including collapsed sections:
 python3 scripts/check_grafana_dashboard.py
 
-# Логи, блокировка Distributed, снятие блокировки и аудит на временных таблицах:
+# Verify log collection, Distributed STOP and START, and the audit on temporary tables:
 python3 scripts/smoke_test_monitoring.py
 ```
 
-Без `CLICKHOUSE_TEST_CONTAINER` выполняются только автономные тесты.
-Для нестандартного порта задайте `GRAFANA_URL`, например `http://127.0.0.1:3001`.
-`REQUIRE_BLOCK_DEVICE_DATA=1` требует, чтобы I/O-панели вернули не только
-успешный запрос, но и данные. Smoke-тест предназначен **только для стенда**:
-создаёт и удаляет собственную базу `monitoring_smoke_*`, проверяет блокировку
-и её снятие, но не доставку данных через read-only маршрут мониторинга.
+Without `CLICKHOUSE_TEST_CONTAINER`, only offline tests run. For a non-default
+Grafana port, set `GRAFANA_URL`, for example `http://127.0.0.1:3001`.
+`REQUIRE_BLOCK_DEVICE_DATA=1` makes the checker require actual rows from the
+I/O panels, not just successful queries. The smoke test is **for the test stack
+only**: it creates and removes its own `monitoring_smoke_*` database. It verifies
+that STOP blocks the queue and START clears the block; it does not test delivery
+through the read-only monitoring route.
 
-Пример правил alerting — в [grafana/provisioning](grafana/provisioning/alerting/).
-Для нескольких datasource используется `scripts/generate_grafana_alerts.py`
-с `--cluster CLUSTER=DATASOURCE_UID` и `--output`; contact points настраиваются
-отдельно.
+Sample alert rules are in [Grafana provisioning](grafana/provisioning/alerting/).
+For multiple data sources, use `scripts/generate_grafana_alerts.py` with
+`--cluster CLUSTER=DATASOURCE_UID` and `--output`. Configure notification contact
+points separately.
