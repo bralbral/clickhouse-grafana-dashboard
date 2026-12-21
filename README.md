@@ -44,6 +44,16 @@ the right. All of these panels use the selected time range.
 
 [![Synchronous and asynchronous INSERT counters and charts for parts, incoming traffic, and batching](docs/screenshots/ingestion.png)](docs/screenshots/ingestion.png)
 
+Expand **All parts** (`Все parts`) below the ingestion charts for one row per
+part and host. It lists active and inactive parts, with each part's partition,
+row count, on-disk size, disk name, merge level, and modification time. Grafana
+sorts by part name by default; click a column header to change the sort or use
+its filter to narrow the results, for example to one partition
+or active parts only. The table is paginated, with no SQL row limit, and shows a
+live snapshot independent of the dashboard time range. On large clusters, narrow
+the database and table filters before expanding. Detached parts are shown
+separately in **Detached parts**.
+
 ### 4. Storage — which databases and tables use the most space?
 
 The top table ranks databases by the physical size of active parts across all
@@ -61,6 +71,15 @@ part metadata. They are not a size history or the Grafana time range.
 | ClickHouse | **26.11+** on all monitored nodes. The test stack was verified on **26.11.5.8**. |
 | Grafana | Tested on **10.2.3**, the version pinned in Compose. |
 | Data source plugin | Official [ClickHouse data source for Grafana](https://grafana.com/grafana/plugins/grafana-clickhouse-datasource/), ID `grafana-clickhouse-datasource`, tested with **4.14.0**. |
+
+On an isolated **26.8.61.11** server, all 71 Grafana queries also passed,
+including the block-device charts. On **26.4.5.143**, 67 of 71 queries passed:
+**All parts** worked, but the four block-device charts failed with
+`UNKNOWN_IDENTIFIER` because `system.asynchronous_metric_log.key` is absent.
+ClickHouse [introduced keyed asynchronous metrics in 26.8](https://github.com/ClickHouse/ClickHouse/pull/115333).
+The legacy-name fallback in the charts still requires the `key` column to exist.
+These single-version tests do not establish compatibility for clusters that mix
+versions in the same `clusterAllReplicas` query.
 
 Install the plugin before importing the dashboard manually. With Grafana
 10.2.3, use the **4.14** plugin series: plugin versions 4.15 and later require
@@ -232,11 +251,12 @@ UID. Deploy any logging XML or permission changes **before** updating the dashbo
 CLICKHOUSE_TEST_CONTAINER=clickhouse-test \
   python3 -m unittest discover -s scripts -p 'test_*.py'
 
+# Verify partition row counts, log collection, and the Distributed STOP/START audit.
+# This also populates the on-disk logs in a fresh test stack.
+python3 scripts/smoke_test_monitoring.py
+
 # Run all dashboard queries through Grafana, including collapsed sections:
 python3 scripts/check_grafana_dashboard.py
-
-# Verify log collection, Distributed STOP and START, and the audit on temporary tables:
-python3 scripts/smoke_test_monitoring.py
 ```
 
 Without `CLICKHOUSE_TEST_CONTAINER`, only offline tests run. For a non-default

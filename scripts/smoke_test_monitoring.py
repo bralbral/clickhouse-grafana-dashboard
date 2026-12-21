@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Exercise Compose logging and STOP/START observability on disposable tables.
+"""Exercise partition counts, Compose logging, and STOP/START on disposable tables.
 
 Requires the provisioned Grafana and the bundled local-only test_admin user.
 Creates a unique monitoring_smoke_* database and drops it in finally.
@@ -37,12 +37,12 @@ def execute(sql, admin=True, rows=False):
     return [json.loads(line) for line in result.stdout.splitlines()] if rows else result.stdout
 
 
-def panel_rows(panel_id, dashboard):
+def panel_rows(panel_id, dashboard, table_filter='.*'):
     panel = next(p for p in grafana.panels(dashboard['panels']) if p['id'] == panel_id)
     target = dict(panel['targets'][0])
     sql = target['rawSql']
     for name, value in {'cluster': os.getenv('CLICKHOUSE_CLUSTER', 'test-cluster'),
-                        'database_filter': '^' + DATABASE + '$', 'table_filter': '.*'}.items():
+                        'database_filter': '^' + DATABASE + '$', 'table_filter': table_filter}.items():
         sql = sql.replace('${' + name + ':sqlstring}', "'" + value.replace("'", "\\'") + "'")
     target.update(rawSql=sql, datasource={'type': 'grafana-clickhouse-datasource', 'uid': 'clickhouse'},
                   intervalMs=60000, maxDataPoints=1000)
@@ -64,16 +64,24 @@ def main():
     dashboard = json.loads((ROOT / 'grafana/dashboards/clickhouse-ingestion-performance.json').read_text())
     try:
         execute(f'CREATE DATABASE {DATABASE}')
-        execute(f'CREATE TABLE {DATABASE}.events (id UInt64) ENGINE=MergeTree ORDER BY id')
+        execute(f'CREATE TABLE {DATABASE}.events (id UInt64) ENGINE=MergeTree PARTITION BY id % 2 ORDER BY id')
         execute(f'CREATE TABLE {DATABASE}.view_target (id UInt64) ENGINE=MergeTree ORDER BY id')
         execute(f'CREATE MATERIALIZED VIEW {DATABASE}.view TO {DATABASE}.view_target AS SELECT id FROM {DATABASE}.events')
-        execute(f'INSERT INTO {DATABASE}.events VALUES (1)')
-        execute(f'INSERT INTO {DATABASE}.events SETTINGS async_insert=1, wait_for_async_insert=1 VALUES (2)')
+        execute(f'INSERT INTO {DATABASE}.events VALUES (1), (3), (4)')
+        execute(f'INSERT INTO {DATABASE}.events SETTINGS async_insert=1, wait_for_async_insert=1 VALUES (2), (5)')
+        parts = panel_rows(97, dashboard, table_filter='^events$')
+        assert len({row['part_name'] for row in parts}) == len(parts), parts
+        assert all(row['bytes_on_disk'] > 0 and row['disk_name'] for row in parts), parts
+        assert {partition: sum(row['rows'] for row in parts if row['active'] and row['partition'] == partition)
+                for partition in ('0', '1')} == {'0': 2, '1': 3}, parts
+        print('OK: Grafana returns individual parts totaling 2 and 3 active rows in the two partitions')
         execute(f"CREATE TABLE {DATABASE}.distributed AS {DATABASE}.events ENGINE=Distributed('test-cluster', '{DATABASE}', 'events', rand())")
         execute(f'SYSTEM STOP DISTRIBUTED SENDS {DATABASE}.distributed')
         execute(f'INSERT INTO {DATABASE}.distributed SETTINGS distributed_foreground_insert=0, prefer_localhost_replica=0 VALUES (3)')
         stopped = panel_rows(91, dashboard)
         assert any(row['is_blocked'] and row['data_files'] > 0 for row in stopped), stopped
+        # On a fresh volume the alert's log tables may not exist until the first flush.
+        execute('SYSTEM FLUSH LOGS')
         findings = panel_rows(78, dashboard)
         assert any(row['check_name'] == 'distributed_queue' and row['database'] == DATABASE for row in findings), findings
         print('OK: stopped Distributed sends have a blocked queue and an attention finding')

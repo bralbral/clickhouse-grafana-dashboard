@@ -2674,72 +2674,104 @@
       }
     },
     {
-      "id": 15,
-      "type": "table",
-      "title": "Самые горячие partitions",
-      "description": "",
-      "datasource": {
-        "type": "grafana-clickhouse-datasource",
-        "uid": "${DS_CLICKHOUSE}"
-      },
+      "id": 96,
+      "type": "row",
+      "title": "Все parts",
+      "collapsed": true,
       "gridPos": {
-        "h": 10,
+        "h": 1,
         "w": 24,
         "x": 0,
         "y": 79
       },
-      "targets": [
+      "panels": [
         {
+          "id": 97,
+          "type": "table",
+          "title": "Все parts: строки и размер по хостам",
+          "description": "Одна строка на part и хост. Активные и неактивные parts из system.parts, без LIMIT. Нажмите на заголовок столбца для сортировки; по partition и статусу можно фильтровать прямо в таблице. Detached parts отображаются отдельно. Снимок не зависит от диапазона времени Grafana. На больших кластерах сначала сузьте фильтры по базе и таблице: пагинация не ограничивает запрос.",
           "datasource": {
             "type": "grafana-clickhouse-datasource",
             "uid": "${DS_CLICKHOUSE}"
           },
-          "editorType": "sql",
-          "format": 1,
-          "queryType": "sql",
-          "rawSql": "SELECT\n    hostName() AS host,\n    database,\n    table,\n    partition,\n    count() AS active_parts,\n    formatReadableSize(sum(bytes_on_disk)) AS size,\n    formatReadableSize(quantile(0.5)(bytes_on_disk)) AS median_part,\n    formatReadableSize(max(bytes_on_disk)) AS max_part,\n    ifNull(toString(minOrNull(coalesce(nullIf(min_time, toDateTime(0)), toDateTime(nullIf(min_date, toDate(0)))))), 'N/A') AS oldest_data,\n    ifNull(toString(maxOrNull(coalesce(nullIf(max_time, toDateTime(0)), toDateTime(nullIf(max_date, toDate(0)))))), 'N/A') AS newest_data\nFROM clusterAllReplicas(${cluster:sqlstring}, system.parts)\nWHERE active AND database NOT IN ('system', 'information_schema', 'INFORMATION_SCHEMA')\n    AND match(database, ${database_filter:sqlstring})\n    AND match(table, ${table_filter:sqlstring})\nGROUP BY host, database, table, partition\nORDER BY active_parts DESC\nLIMIT 100",
-          "refId": "A"
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "custom": {
-            "align": "auto",
-            "cellOptions": {
-              "type": "auto"
-            },
-            "inspect": false
+          "gridPos": {
+            "h": 14,
+            "w": 24,
+            "x": 0,
+            "y": 80
           },
-          "mappings": [],
-          "thresholds": {
-            "mode": "absolute",
-            "steps": [
+          "targets": [
+            {
+              "datasource": {
+                "type": "grafana-clickhouse-datasource",
+                "uid": "${DS_CLICKHOUSE}"
+              },
+              "editorType": "sql",
+              "format": 1,
+              "queryType": "sql",
+              "rawSql": "SELECT\n    hostName() AS host,\n    database,\n    table,\n    partition,\n    name AS part_name,\n    active,\n    rows,\n    bytes_on_disk,\n    disk_name,\n    level,\n    modification_time\nFROM clusterAllReplicas(${cluster:sqlstring}, system.parts)\nWHERE match(database, ${database_filter:sqlstring})\n  AND match(table, ${table_filter:sqlstring})",
+              "refId": "A"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "custom": {
+                "filterable": true
+              },
+              "mappings": []
+            },
+            "overrides": [
               {
-                "color": "green",
-                "value": null
+                "matcher": {
+                  "id": "byName",
+                  "options": "active"
+                },
+                "properties": [
+                  {
+                    "id": "mappings",
+                    "value": [
+                      {
+                        "type": "value",
+                        "options": {
+                          "0": {
+                            "text": "Неактивный"
+                          },
+                          "1": {
+                            "text": "Активный"
+                          }
+                        }
+                      }
+                    ]
+                  }
+                ]
               },
               {
-                "color": "red",
-                "value": 80
+                "matcher": {
+                  "id": "byName",
+                  "options": "bytes_on_disk"
+                },
+                "properties": [
+                  {
+                    "id": "unit",
+                    "value": "bytes"
+                  }
+                ]
+              }
+            ]
+          },
+          "options": {
+            "cellHeight": "sm",
+            "enablePagination": true,
+            "showHeader": true,
+            "sortBy": [
+              {
+                "desc": false,
+                "displayName": "part_name"
               }
             ]
           }
-        },
-        "overrides": []
-      },
-      "options": {
-        "cellHeight": "sm",
-        "footer": {
-          "countRows": false,
-          "fields": "",
-          "reducer": [
-            "sum"
-          ],
-          "show": false
-        },
-        "showHeader": true,
-        "sortBy": []
-      }
+        }
+      ]
     },
     {
       "id": 79,

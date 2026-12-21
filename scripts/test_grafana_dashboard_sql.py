@@ -76,6 +76,17 @@ class DashboardSQLTests(unittest.TestCase):
         self.assertEqual([row['check_name'] for row in rows], ['disk_space'])
         self.assertEqual(self.run_sql(78, empty=True), [])
 
+    def test_parts_detail_returns_all_matching_parts_including_inactive(self):
+        fixtures = {'parts': """SELECT if(number = 125, 'other', 'test') AS database,
+            if(number = 126, 'other', 'events') AS table, 'p1' AS partition,
+            concat('p1_', toString(number)) AS name, toUInt8(number % 2) AS active,
+            number + 1 AS rows, toUInt64(1024) AS bytes_on_disk, 'default' AS disk_name,
+            toUInt32(0) AS level, toDateTime(0) AS modification_time FROM numbers(127)"""}
+        parts = self.run_sql(97, database='^test$', table='^events$', fixtures=fixtures)
+        self.assertEqual(len(parts), 125)
+        self.assertEqual({row['part_name']: (row['active'], row['rows']) for row in parts},
+                         {f'p1_{i}': (i % 2, i + 1) for i in range(125)})
+
     def test_insert_errors_count_sync_and_async_without_duplicates(self):
         self.assertEqual(self.run_sql(76)[0]['value'], 2)
         self.assertEqual(self.run_sql(76, database='^other$')[0]['value'], 0)
