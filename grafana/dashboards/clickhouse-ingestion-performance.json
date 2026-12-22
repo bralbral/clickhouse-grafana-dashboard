@@ -5992,7 +5992,7 @@
     {
       "id": 57,
       "type": "row",
-      "title": "История: тяжёлые запросы и ошибки",
+      "title": "Запросы за период и ошибки сервера",
       "collapsed": true,
       "gridPos": {
         "h": 1,
@@ -6001,6 +6001,168 @@
         "y": 286
       },
       "panels": [
+        {
+          "id": 98,
+          "type": "timeseries",
+          "title": "SELECT: запросы/с и доля ошибок",
+          "description": "Частота завершённых верхнеуровневых SELECT (левая ось) и доля завершившихся ошибкой (правая ось). Учитываются QueryFinish, ExceptionBeforeStart и ExceptionWhileProcessing, без QueryStart и дочерних запросов. Ошибки, которые сервер не распознал как SELECT, не входят. При фильтрации по базе/таблице запросы без определённых таблиц в расчёт не входят.",
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "${DS_CLICKHOUSE}"
+          },
+          "gridPos": {
+            "h": 8,
+            "w": 12,
+            "x": 0,
+            "y": 287
+          },
+          "targets": [
+            {
+              "datasource": {
+                "type": "grafana-clickhouse-datasource",
+                "uid": "${DS_CLICKHOUSE}"
+              },
+              "editorType": "sql",
+              "format": 0,
+              "queryType": "sql",
+              "rawSql": "SELECT\n    $__timeInterval(event_time) AS time,\n    count() / greatest($__interval_s, 1) AS selects_per_second,\n    100.0 * countIf(type != 'QueryFinish') / count() AS error_percent\nFROM clusterAllReplicas(${cluster:sqlstring}, system.query_log)\nWHERE $__dateTimeFilter(event_date, event_time)\n  AND type IN ('QueryFinish', 'ExceptionBeforeStart', 'ExceptionWhileProcessing')\n  AND is_initial_query\n  AND query_kind = 'Select'\n  AND NOT hasAny(databases, ['system', 'information_schema', 'INFORMATION_SCHEMA'])\n  AND (\n      (${database_filter:sqlstring} = '.*' AND ${table_filter:sqlstring} = '.*')\n      OR arrayExists(qualified_table -> arrayExists(\n          db -> startsWith(qualified_table, concat(db, '.'))\n              AND match(db, ${database_filter:sqlstring})\n              AND match(substring(qualified_table, length(db) + 2), ${table_filter:sqlstring}),\n          databases), tables)\n  )\nGROUP BY time\nORDER BY time",
+              "refId": "A"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "ops",
+              "min": 0
+            },
+            "overrides": [
+              {
+                "matcher": {
+                  "id": "byName",
+                  "options": "error_percent"
+                },
+                "properties": [
+                  {
+                    "id": "unit",
+                    "value": "percent"
+                  },
+                  {
+                    "id": "custom.axisPlacement",
+                    "value": "right"
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "id": 99,
+          "type": "timeseries",
+          "title": "SELECT: длительность p50 / p95 / p99",
+          "description": "Длительность успешных верхнеуровневых SELECT по данным сервера, в миллисекундах. Сетевые задержки клиента и время запросов, завершившихся ошибкой, не включаются.",
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "${DS_CLICKHOUSE}"
+          },
+          "gridPos": {
+            "h": 8,
+            "w": 12,
+            "x": 12,
+            "y": 287
+          },
+          "targets": [
+            {
+              "datasource": {
+                "type": "grafana-clickhouse-datasource",
+                "uid": "${DS_CLICKHOUSE}"
+              },
+              "editorType": "sql",
+              "format": 0,
+              "queryType": "sql",
+              "rawSql": "SELECT time, latency[1] AS p50_ms, latency[2] AS p95_ms, latency[3] AS p99_ms\nFROM\n(\n    SELECT\n        $__timeInterval(event_time) AS time,\n        quantiles(0.5, 0.95, 0.99)(query_duration_ms) AS latency\n    FROM clusterAllReplicas(${cluster:sqlstring}, system.query_log)\n    WHERE $__dateTimeFilter(event_date, event_time)\n      AND type = 'QueryFinish'\n      AND is_initial_query\n      AND query_kind = 'Select'\n      AND NOT hasAny(databases, ['system', 'information_schema', 'INFORMATION_SCHEMA'])\n      AND (\n          (${database_filter:sqlstring} = '.*' AND ${table_filter:sqlstring} = '.*')\n          OR arrayExists(qualified_table -> arrayExists(\n              db -> startsWith(qualified_table, concat(db, '.'))\n                  AND match(db, ${database_filter:sqlstring})\n                  AND match(substring(qualified_table, length(db) + 2), ${table_filter:sqlstring}),\n              databases), tables)\n      )\n    GROUP BY time\n)\nORDER BY time",
+              "refId": "A"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "ms",
+              "min": 0
+            },
+            "overrides": []
+          }
+        },
+        {
+          "id": 100,
+          "type": "table",
+          "title": "Повторяющиеся SELECT: топ по суммарному времени",
+          "description": "До 50 шаблонов по normalized_query_hash, каждый с двумя или более успешными запусками. Суммарная длительность — сумма времени отдельных запусков, а не CPU time. Прочитанные байты включают чтение на репликах. Пример нормализован, но всё ещё может содержать чувствительные имена объектов.",
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "${DS_CLICKHOUSE}"
+          },
+          "gridPos": {
+            "h": 12,
+            "w": 24,
+            "x": 0,
+            "y": 295
+          },
+          "targets": [
+            {
+              "datasource": {
+                "type": "grafana-clickhouse-datasource",
+                "uid": "${DS_CLICKHOUSE}"
+              },
+              "editorType": "sql",
+              "format": 1,
+              "queryType": "sql",
+              "rawSql": "SELECT\n    left(normalizeQuery(any(query)), 500) AS query_pattern,\n    count() AS executions,\n    sum(query_duration_ms) AS total_duration_ms,\n    quantile(0.95)(query_duration_ms) AS p95_ms,\n    sum(read_bytes) AS total_read_bytes,\n    toString(normalized_query_hash) AS query_hash\nFROM clusterAllReplicas(${cluster:sqlstring}, system.query_log)\nWHERE $__dateTimeFilter(event_date, event_time)\n  AND type = 'QueryFinish'\n  AND is_initial_query\n  AND query_kind = 'Select'\n  AND NOT hasAny(databases, ['system', 'information_schema', 'INFORMATION_SCHEMA'])\n  AND (\n      (${database_filter:sqlstring} = '.*' AND ${table_filter:sqlstring} = '.*')\n      OR arrayExists(qualified_table -> arrayExists(\n          db -> startsWith(qualified_table, concat(db, '.'))\n              AND match(db, ${database_filter:sqlstring})\n              AND match(substring(qualified_table, length(db) + 2), ${table_filter:sqlstring}),\n          databases), tables)\n  )\nGROUP BY normalized_query_hash\nHAVING executions >= 2\nORDER BY total_duration_ms DESC, normalized_query_hash\nLIMIT 50",
+              "refId": "A"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "custom": {
+                "filterable": true
+              }
+            },
+            "overrides": [
+              {
+                "matcher": {
+                  "id": "byRegexp",
+                  "options": "/_ms$/"
+                },
+                "properties": [
+                  {
+                    "id": "unit",
+                    "value": "ms"
+                  }
+                ]
+              },
+              {
+                "matcher": {
+                  "id": "byName",
+                  "options": "total_read_bytes"
+                },
+                "properties": [
+                  {
+                    "id": "unit",
+                    "value": "bytes"
+                  }
+                ]
+              }
+            ]
+          },
+          "options": {
+            "cellHeight": "sm",
+            "enablePagination": true,
+            "showHeader": true,
+            "sortBy": [
+              {
+                "desc": true,
+                "displayName": "total_duration_ms"
+              }
+            ]
+          }
+        },
         {
           "id": 58,
           "type": "table",
@@ -6014,7 +6176,7 @@
             "h": 12,
             "w": 24,
             "x": 0,
-            "y": 287
+            "y": 307
           },
           "targets": [
             {
@@ -6071,7 +6233,7 @@
             "h": 10,
             "w": 24,
             "x": 0,
-            "y": 299
+            "y": 319
           },
           "targets": [
             {
@@ -6128,7 +6290,7 @@
             "h": 11,
             "w": 24,
             "x": 0,
-            "y": 309
+            "y": 329
           },
           "targets": [
             {
@@ -6185,7 +6347,7 @@
             "h": 8,
             "w": 24,
             "x": 0,
-            "y": 320
+            "y": 340
           },
           "targets": [
             {

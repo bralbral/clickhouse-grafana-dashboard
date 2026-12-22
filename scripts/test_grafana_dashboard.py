@@ -63,7 +63,7 @@ class DashboardTests(unittest.TestCase):
 
     def test_secondary_rows_are_actually_collapsed(self):
         top_level_ids = {p['id'] for p in self.dashboard['panels']}
-        for row_id, child_ids in {96: {97}, 85: {86}, 57: {58, 52, 53, 54}, 63: {64, 65}, 66: {67}}.items():
+        for row_id, child_ids in {96: {97}, 85: {86}, 57: {98, 99, 100, 58, 52, 53, 54}, 63: {64, 65}, 66: {67}}.items():
             row = self.by_id[row_id]
             self.assertTrue(row['collapsed'])
             self.assertEqual({p['id'] for p in row['panels']}, child_ids)

@@ -72,8 +72,8 @@ part metadata. They are not a size history or the Grafana time range.
 | Grafana | Tested on **10.2.3**, the version pinned in Compose. |
 | Data source plugin | Official [ClickHouse data source for Grafana](https://grafana.com/grafana/plugins/grafana-clickhouse-datasource/), ID `grafana-clickhouse-datasource`, tested with **4.14.0**. |
 
-On an isolated **26.8.61.11** server, all 71 Grafana queries also passed,
-including the block-device charts. On **26.4.5.143**, 67 of 71 queries passed:
+On an isolated **26.8.61.11** server, all 74 Grafana queries also passed,
+including the block-device charts. In earlier testing on **26.4.5.143**,
 **All parts** worked, but the four block-device charts failed with
 `UNKNOWN_IDENTIFIER` because `system.asynchronous_metric_log.key` is absent.
 ClickHouse [introduced keyed asynchronous metrics in 26.8](https://github.com/ClickHouse/ClickHouse/pull/115333).
@@ -209,7 +209,15 @@ not initialized after a reload, restart the node. The dashboard does not enable
   does not by itself mean that work was stopped.
 - **Background pools:** active tasks, capacity, scheduler flags, and task
   history. CPU, I/O, merges, queries, and replicas have their own sections.
-  Error history, node diagnostics, Kafka, and indexes are collapsed by default.
+  Query and error history, node diagnostics, Kafka, and indexes are collapsed by default.
+- **Query and error history:** SELECT completions per second and failure rate,
+  p50/p95/p99 duration for successful SELECTs, and up to 50 recurring query
+  patterns ranked by total elapsed time, with execution count and bytes read.
+  The panels use `system.query_log` and count top-level SELECTs rather than
+  distributed child queries. For unfiltered throughput, requests without
+  resolved tables are included if the server recognized them as SELECTs; they
+  cannot be attributed to a database or table when filters are applied. The
+  error rate measures failures recorded by ClickHouse, not network or client errors.
 
 Table-specific panels honor the **Database/Table regex** filters. Server-wide
 metrics, active queries, and the SYSTEM audit do not use these filters. Live

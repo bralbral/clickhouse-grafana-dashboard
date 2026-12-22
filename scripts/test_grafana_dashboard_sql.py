@@ -39,6 +39,23 @@ FIXTURES = {
 }
 
 
+SELECT_HISTORY = {'query_log': """SELECT toStartOfMinute(now()) - INTERVAL 1 MINUTE AS event_time,
+        toDate(event_time) AS event_date, type, is_initial_query, query_kind, databases, tables,
+        query_duration_ms, read_bytes, normalized_query_hash, query
+    FROM values('type String, is_initial_query UInt8, query_kind String, databases Array(String),
+        tables Array(String), query_duration_ms UInt64, read_bytes UInt64, normalized_query_hash UInt64, query String',
+        ('QueryFinish', 1, 'Select', ['test'], ['test.events'], 100, 1024, 9223372036854775809, 'SELECT 5 FROM test.events'),
+        ('QueryFinish', 1, 'Select', ['test'], ['test.events'], 100, 2048, 9223372036854775809, 'SELECT 6 FROM test.events'),
+        ('QueryFinish', 1, 'Select', ['test'], ['test.other'], 700, 100, 2, 'SELECT * FROM test.other'),
+        ('QueryFinish', 1, 'Select', ['other'], ['other.events'], 800, 100, 3, 'SELECT * FROM other.events'),
+        ('ExceptionWhileProcessing', 1, 'Select', ['test'], ['test.events'], 900, 0, 9223372036854775809, 'SELECT 7 FROM test.events'),
+        ('ExceptionBeforeStart', 1, 'Select', [], [], 0, 0, 4, 'SELECT * FROM missing'),
+        ('QueryFinish', 0, 'Select', ['test'], ['test.events'], 1000, 0, 9223372036854775809, 'SELECT 8 FROM test.events'),
+        ('QueryStart', 1, 'Select', ['test'], ['test.events'], 1100, 0, 9223372036854775809, 'SELECT 9 FROM test.events'),
+        ('QueryFinish', 1, 'Insert', ['test'], ['test.events'], 1200, 0, 5, 'INSERT INTO test.events VALUES (1)'),
+        ('QueryFinish', 1, 'Select', ['system'], ['system.parts'], 1300, 0, 6, 'SELECT * FROM system.parts'))"""}
+
+
 @unittest.skipUnless(CONTAINER, 'set CLICKHOUSE_TEST_CONTAINER to execute SQL fixture tests')
 class DashboardSQLTests(unittest.TestCase):
     @classmethod
@@ -53,7 +70,10 @@ class DashboardSQLTests(unittest.TestCase):
             sql = sql.replace('clusterAllReplicas(${cluster:sqlstring}, system.' + name + ')', f'({fixture})')
         for name, value in {'database_filter': database, 'table_filter': table}.items():
             sql = sql.replace('${' + name + ':sqlstring}', "'" + value.replace("'", "\\'") + "'")
+        sql = sql.replace('$__dateTimeFilter(event_date, event_time)',
+                          'event_date >= today() - 1 AND $__timeFilter(event_time)')
         sql = sql.replace('$__timeFilter(event_time)', 'event_time >= now() - INTERVAL 1 HOUR')
+        sql = sql.replace('$__timeInterval(event_time)', 'toStartOfMinute(event_time)').replace('$__interval_s', '60')
         result = subprocess.run(
             ['docker', 'exec', CONTAINER, 'clickhouse-client', '--user', os.getenv('CLICKHOUSE_TEST_USER', 'grafana_monitor'),
              '--password', os.getenv('CLICKHOUSE_TEST_PASSWORD', 'monitor_test_password'), '--query', sql + ' FORMAT JSONEachRow'],
@@ -86,6 +106,26 @@ class DashboardSQLTests(unittest.TestCase):
         self.assertEqual(len(parts), 125)
         self.assertEqual({row['part_name']: (row['active'], row['rows']) for row in parts},
                          {f'p1_{i}': (i % 2, i + 1) for i in range(125)})
+
+    def test_select_throughput_counts_terminal_initial_queries(self):
+        row, = self.run_sql(98, fixtures=SELECT_HISTORY)
+        self.assertAlmostEqual(row['selects_per_second'], 6 / 60)
+        self.assertAlmostEqual(row['error_percent'], 100 * 2 / 6)
+        row, = self.run_sql(98, database='^test$', table='^events$', fixtures=SELECT_HISTORY)
+        self.assertAlmostEqual(row['selects_per_second'], 3 / 60)
+        self.assertAlmostEqual(row['error_percent'], 100 / 3)
+
+    def test_select_latency_excludes_failed_queries(self):
+        row, = self.run_sql(99, database='^test$', table='^events$', fixtures=SELECT_HISTORY)
+        self.assertEqual([row[key] for key in ('p50_ms', 'p95_ms', 'p99_ms')], [100, 100, 100])
+
+    def test_select_patterns_group_repeat_runs_only(self):
+        row, = self.run_sql(100, fixtures=SELECT_HISTORY)
+        self.assertEqual(row['query_hash'], '9223372036854775809')
+        self.assertEqual(row['executions'], 2)
+        self.assertEqual(row['total_duration_ms'], 200)
+        self.assertEqual(row['total_read_bytes'], 3072)
+        self.assertEqual(self.run_sql(100, database='^other$', fixtures=SELECT_HISTORY), [])
 
     def test_insert_errors_count_sync_and_async_without_duplicates(self):
         self.assertEqual(self.run_sql(76)[0]['value'], 2)
