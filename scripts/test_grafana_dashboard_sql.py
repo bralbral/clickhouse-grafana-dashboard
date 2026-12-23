@@ -6,15 +6,13 @@ No tables or log entries are created. Fixture subqueries replace remote sources.
 """
 import json
 import os
-from pathlib import Path
 import subprocess
 import unittest
 
-from check_grafana_dashboard import panels
-from generate_grafana_dashboards import BLOCK_DEVICE_PANELS, LEGACY_UID, MERGE_STATES_UID
+from check_grafana_dashboard import DEFAULT_UID, panels
+from generate_grafana_dashboards import BLOCK_DEVICE_PANELS, CANONICAL, LEGACY_UID, MERGE_STATES_UID
 
 
-DASHBOARD = Path(__file__).resolve().parents[1] / 'grafana/dashboards/clickhouse-ingestion-performance.json'
 CONTAINER = os.getenv('CLICKHOUSE_TEST_CONTAINER')
 FIXTURES = {
     'replicas': """SELECT 'test' AS database, 'events' AS table, 'replica-1' AS replica_name,
@@ -62,10 +60,11 @@ class DashboardSQLTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.by_id = {}
-        for dashboard_path in (DASHBOARD, *(DASHBOARD.with_name(uid + '.json') for uid in (LEGACY_UID, MERGE_STATES_UID))):
-            cls.by_id[dashboard_path.stem] = {p['id']: p for p in panels(json.loads(dashboard_path.read_text(encoding='utf-8'))['panels'])}
+        for path in (CANONICAL, *(CANONICAL.with_name(uid + '.json') for uid in (LEGACY_UID, MERGE_STATES_UID))):
+            dashboard = json.loads(path.read_text(encoding='utf-8'))
+            cls.by_id[dashboard['uid']] = {p['id']: p for p in panels(dashboard['panels'])}
 
-    def run_sql(self, panel_id, database='.*', table='.*', fixtures=None, empty=False, uid=DASHBOARD.stem):
+    def run_sql(self, panel_id, database='.*', table='.*', fixtures=None, empty=False, uid=DEFAULT_UID):
         sql = self.by_id[uid][panel_id]['targets'][0]['rawSql']
         for name, fixture in (FIXTURES if fixtures is None else fixtures).items():
             if empty:

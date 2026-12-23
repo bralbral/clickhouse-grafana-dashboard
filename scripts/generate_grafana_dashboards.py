@@ -10,6 +10,7 @@ from check_grafana_dashboard import DEFAULT_UID, panels
 
 
 DASHBOARDS = Path(__file__).resolve().parents[1] / 'grafana/dashboards'
+CANONICAL = DASHBOARDS / f'{DEFAULT_UID}.json'
 LEGACY_UID = 'clickhouse-monitoring-26-4-to-26-7'
 MERGE_STATES_UID = 'clickhouse-monitoring-26-12'
 BLOCK_DEVICE_PANELS = (38, 39, 40, 41)
@@ -70,7 +71,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--check', action='store_true', help='fail if a checked-in variant is out of date')
     args = parser.parse_args()
-    source = json.loads((DASHBOARDS / f'{DEFAULT_UID}.json').read_text(encoding='utf-8'))
+    source = json.loads(CANONICAL.read_text(encoding='utf-8'))
     stale = False
     for dashboard in variants(source):
         path = DASHBOARDS / f"{dashboard['uid']}.json"

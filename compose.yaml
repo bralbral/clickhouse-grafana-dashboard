@@ -40,7 +40,7 @@ services:
       GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
       GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: "false"
       GF_ANALYTICS_REPORTING_ENABLED: "false"
-      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/${GRAFANA_DASHBOARD_UID:-clickhouse-ingestion-performance}.json
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/${GRAFANA_DASHBOARD_FILE:-clickhouse-monitoring-26-8-to-26-11.json}
       CLICKHOUSE_HOST: "${GRAFANA_CLICKHOUSE_HOST:-clickhouse}"
       CLICKHOUSE_PORT: "${GRAFANA_CLICKHOUSE_PORT:-8123}"
       CLICKHOUSE_PROTOCOL: "${GRAFANA_CLICKHOUSE_PROTOCOL:-http}"

@@ -66,17 +66,26 @@ part metadata. They are not a size history or the Grafana time range.
 
 ## Compatibility
 
-| Component | Requirement |
-| --- | --- |
-| ClickHouse | Choose the dashboard for the server versions on **all monitored nodes**. Compose defaults to **26.11.5.8**. |
-| Grafana | Tested on **10.2.3**, the version pinned in Compose. |
-| Data source plugin | Official [ClickHouse data source for Grafana](https://grafana.com/grafana/plugins/grafana-clickhouse-datasource/), ID `grafana-clickhouse-datasource`, tested with **4.14.0**. |
+### Choose a dashboard by ClickHouse version
 
-| ClickHouse version | Dashboard JSON | What differs |
+Choose the row that matches the release series on **all monitored nodes**. The
+filenames and the Grafana titles both show the version range. The ranges below
+include all patch versions of the listed release series; see the exact tested
+builds below. Builds before 26.4 or from a later series than 26.12 are not covered.
+
+| ClickHouse releases | Importable JSON (`GRAFANA_DASHBOARD_FILE` in Compose) | Grafana UID |
 | --- | --- | --- |
-| **26.4–26.7** | [clickhouse-monitoring-26-4-to-26-7.json](grafana/dashboards/clickhouse-monitoring-26-4-to-26-7.json) | Block-device charts extract device names from `Block*_<device>`; no reference to `system.asynchronous_metric_log.key`. |
-| **26.8–26.11** | [clickhouse-ingestion-performance.json](grafana/dashboards/clickhouse-ingestion-performance.json) | Block-device charts use `key` with a fallback for suffixed metric names in the same table. This is the original dashboard UID. |
-| **26.12** | [clickhouse-monitoring-26-12.json](grafana/dashboards/clickhouse-monitoring-26-12.json) | Uses keyed metrics and splits live merges/mutations into `Running` and `WaitingForPoolSlot`; the details table shows the state of each task. |
+| **26.4.x, 26.5.x, 26.6.x, 26.7.x** | [clickhouse-monitoring-26-4-to-26-7.json](grafana/dashboards/clickhouse-monitoring-26-4-to-26-7.json) | `clickhouse-monitoring-26-4-to-26-7` |
+| **26.8.x, 26.9.x, 26.10.x, 26.11.x** | [clickhouse-monitoring-26-8-to-26-11.json](grafana/dashboards/clickhouse-monitoring-26-8-to-26-11.json) | `clickhouse-monitoring-26-8-to-26-11` |
+| **26.12.x** | [clickhouse-monitoring-26-12.json](grafana/dashboards/clickhouse-monitoring-26-12.json) | `clickhouse-monitoring-26-12` |
+
+- **26.4–26.7:** Block-device charts take the device name from `Block*_<device>` and do not reference `system.asynchronous_metric_log.key`.
+- **26.8–26.11:** Block-device charts use `key` with a fallback for suffixed metric names in the same table.
+- **26.12:** Uses keyed metrics and displays `Running` and `WaitingForPoolSlot` merges and mutations separately.
+
+Compose defaults to ClickHouse **26.11.5.8**. The dashboards were tested on Grafana
+**10.2.3** with the official [ClickHouse data source](https://grafana.com/grafana/plugins/grafana-clickhouse-datasource/)
+(`grafana-clickhouse-datasource`) **4.14.0**.
 
 ### Tested server builds
 
@@ -131,12 +140,13 @@ cp grafana.env.example .env.grafana
 docker compose --env-file .env.grafana up -d --wait
 ```
 
-Open the [dashboard](http://127.0.0.1:3000/d/clickhouse-ingestion-performance)
+Open the [dashboard](http://127.0.0.1:3000/d/clickhouse-monitoring-26-8-to-26-11)
 and sign in with `admin` / `admin`. The `ClickHouse` data source, all three
 dashboards and the single-node `test-cluster` are provisioned automatically.
 When testing another ClickHouse version, set `CLICKHOUSE_IMAGE` to the desired
-version and `GRAFANA_DASHBOARD_UID` to the filename stem from the compatibility
-table. Test each version with separate Compose project volumes; do not start an
+version and `GRAFANA_DASHBOARD_FILE` to the matching full JSON filename from the
+compatibility table. This selects the Grafana home dashboard. Test each version
+with separate Compose project volumes; do not start an
 older server against a newer server's data directory. Stop the previous test
 project before starting the next one (the services use fixed container names).
 If port 3000 is already in use, set `GRAFANA_PORT=3001` in `.env.grafana`.
@@ -166,10 +176,6 @@ top-level `uid` and `title`, and leave `id: null`. For example:
 | --- | --- | --- |
 | `clickhouse-monitoring-prod-eu` | `clickhouse-production-eu` | `production-eu` |
 | `clickhouse-monitoring-prod-us` | `clickhouse-production-us` | `production-us` |
-
-The original filename and dashboard UID `clickhouse-ingestion-performance`
-are retained for 26.8–26.11. All three default Grafana titles include the
-supported ClickHouse release range.
 
 ## Configure ClickHouse logging and permissions
 
@@ -288,7 +294,11 @@ import it with a **new UID and title** without overwriting the existing one.
 
 **Provisioning / Compose:** replace the JSON in the mounted `grafana/dashboards/`
 directory and keep the UID. Grafana rereads the file every 10 seconds in the test
-stack. For separate clusters, keep one JSON file per dashboard, with its own
+stack. For the supplied dashboards, the UID matches the filename without `.json`.
+To set the home dashboard in Compose, use `GRAFANA_DASHBOARD_FILE` with the full
+filename.
+
+For separate clusters, keep one JSON file per dashboard, with its own
 `uid` and `title`, `DS_CLICKHOUSE.current` and `options` (data source UID in
 `value`, display name in `text`), and `cluster.current` (cluster name in `value`
 and `text`). Keep `${DS_CLICKHOUSE}` references in the panels. Reapply these
@@ -312,14 +322,15 @@ REQUIRE_BLOCK_DEVICE_DATA=1 python3 scripts/check_grafana_dashboard.py
 # Capture table names, columns, types, sorting keys and codecs for comparison:
 python3 scripts/snapshot_system_schema.py > system-schema.json
 
-# After editing the canonical dashboard, regenerate the other importable files:
+# After editing clickhouse-monitoring-26-8-to-26-11.json, regenerate the other files:
 python3 scripts/generate_grafana_dashboards.py
 python3 scripts/generate_grafana_dashboards.py --check
 ```
 
 Without `CLICKHOUSE_TEST_CONTAINER`, only offline tests run. Set
-`GRAFANA_DASHBOARD_UID` in the shell for both Grafana scripts when checking a
-non-default variant. For a non-default Grafana port, set `GRAFANA_URL`, for
+`GRAFANA_DASHBOARD_UID` to the UID from the compatibility table in the shell
+for both Grafana scripts when checking a non-default variant. For a non-default
+Grafana port, set `GRAFANA_URL`, for
 example `http://127.0.0.1:3001`.
 `REQUIRE_BLOCK_DEVICE_DATA=1` makes the checker require actual rows from the
 I/O panels, not just successful queries. The smoke test is **for the test stack

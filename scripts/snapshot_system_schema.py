@@ -8,13 +8,13 @@ for non-default test containers or credentials.
 import json
 import re
 
-from check_grafana_dashboard import DEFAULT_UID, panels
-from generate_grafana_dashboards import DASHBOARDS
+from check_grafana_dashboard import panels
+from generate_grafana_dashboards import CANONICAL
 from smoke_test_monitoring import execute
 
 
 def main():
-    dashboard = json.loads((DASHBOARDS / f'{DEFAULT_UID}.json').read_text(encoding='utf-8'))
+    dashboard = json.loads(CANONICAL.read_text(encoding='utf-8'))
     names = sorted({table for p in panels(dashboard['panels']) for t in p.get('targets', [])
                     for table in re.findall(r'\bsystem\.([a-z_]+)\b', t['rawSql'])}
                    | {'asynchronous_metrics'})

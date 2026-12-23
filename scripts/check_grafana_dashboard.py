@@ -10,7 +10,7 @@ import urllib.parse
 import urllib.request
 
 BASE = os.getenv('GRAFANA_URL', 'http://localhost:3000').rstrip('/')
-DEFAULT_UID = 'clickhouse-ingestion-performance'
+DEFAULT_UID = 'clickhouse-monitoring-26-8-to-26-11'
 AUTH = base64.b64encode((os.getenv('GRAFANA_USER', 'admin') + ':' + os.getenv('GRAFANA_PASSWORD', 'admin')).encode()).decode()
 
 

@@ -5,20 +5,16 @@ Run: python3 -m unittest discover -s scripts -p 'test_*.py'
 SQL execution is checked separately by check_grafana_dashboard.py.
 """
 import json
-from pathlib import Path
 import unittest
 
-from check_grafana_dashboard import panels
-from generate_grafana_dashboards import BLOCK_DEVICE_PANELS, MERGE_STATES_UID, variants
-
-
-DASHBOARD = Path(__file__).resolve().parents[1] / 'grafana/dashboards/clickhouse-ingestion-performance.json'
+from check_grafana_dashboard import DEFAULT_UID, panels
+from generate_grafana_dashboards import BLOCK_DEVICE_PANELS, CANONICAL, DASHBOARDS, MERGE_STATES_UID, variants
 
 
 class DashboardTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.dashboard = json.loads(DASHBOARD.read_text())
+        cls.dashboard = json.loads(CANONICAL.read_text(encoding='utf-8'))
         cls.all_panels = list(panels(cls.dashboard['panels']))
         cls.by_id = {panel['id']: panel for panel in cls.all_panels}
 
@@ -109,12 +105,16 @@ class DashboardTests(unittest.TestCase):
             self.assertIn('OR match(metric,', sql)
 
     def test_version_variants_are_current_and_only_change_version_sensitive_panels(self):
+        self.assertEqual(self.dashboard['uid'], DEFAULT_UID)
+        files = {CANONICAL}
         uids = {self.dashboard['uid']}
         titles = {self.dashboard['title']}
         for expected in variants(self.dashboard):
             uid = expected['uid']
             with self.subTest(uid=uid):
-                exported = json.loads(DASHBOARD.with_name(uid + '.json').read_text(encoding='utf-8'))
+                path = DASHBOARDS / (uid + '.json')
+                files.add(path)
+                exported = json.loads(path.read_text(encoding='utf-8'))
                 self.assertEqual(exported, expected, 'Run scripts/generate_grafana_dashboards.py')
                 self.assertNotIn(uid, uids)
                 self.assertNotIn(exported['title'], titles)
@@ -126,6 +126,7 @@ class DashboardTests(unittest.TestCase):
                 self.assertEqual(changed, {4, 19} if uid == MERGE_STATES_UID else set(BLOCK_DEVICE_PANELS))
                 for i, p in exported_panels.items():
                     self.assertEqual(p['gridPos'], self.by_id[i]['gridPos'])
+        self.assertEqual(set(DASHBOARDS.glob('*.json')), files)
 
     def test_pool_and_stop_observability_uses_real_states(self):
         self.assertIn('system.metrics', self.sql(88))
