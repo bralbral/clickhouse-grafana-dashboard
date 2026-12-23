@@ -6,8 +6,8 @@ Creates a unique monitoring_smoke_* database and drops it in finally.
 No SYSTEM command is run against pre-existing tables.
 """
 import json
+import math
 import os
-from pathlib import Path
 import subprocess
 import time
 import uuid
@@ -21,7 +21,6 @@ ADMIN_PASSWORD = os.getenv('CLICKHOUSE_ADMIN_PASSWORD', 'test_admin_only')
 MONITOR = os.getenv('CLICKHOUSE_TEST_USER', 'grafana_monitor')
 MONITOR_PASSWORD = os.getenv('CLICKHOUSE_TEST_PASSWORD', 'monitor_test_password')
 DATABASE = 'monitoring_smoke_' + uuid.uuid4().hex[:10]
-ROOT = Path(__file__).resolve().parents[1]
 REQUIRED_LOGS = {
     'query_log', 'query_thread_log', 'query_views_log', 'part_log', 'metric_log',
     'asynchronous_metric_log', 'asynchronous_insert_log', 'background_schedule_pool_log',
@@ -60,8 +59,28 @@ def panel_rows(panel_id, dashboard, table_filter='.*'):
     return rows
 
 
+def check_select_history(dashboard):
+    for threshold in (0, 1, 2):
+        execute(f'SELECT sum(id) FROM {DATABASE}.events WHERE id > {threshold}')
+    try:
+        execute(f'SELECT throwIf(id > 0) FROM {DATABASE}.events')
+    except subprocess.CalledProcessError as error:
+        assert 'FUNCTION_THROW_IF_VALUE_IS_NON_ZERO' in error.stderr, error.stderr
+    else:
+        raise AssertionError('Expected test SELECT to fail')
+    execute('SYSTEM FLUSH LOGS')
+    rate = panel_rows(98, dashboard, table_filter='^events$')
+    assert math.isclose(sum(row['selects_per_second'] for row in rate), 4 / 60), rate
+    assert any(row['error_percent'] > 0 for row in rate), rate
+    latency = panel_rows(99, dashboard, table_filter='^events$')
+    assert latency and all(0 <= row['p50_ms'] <= row['p95_ms'] <= row['p99_ms'] for row in latency), latency
+    patterns = panel_rows(100, dashboard, table_filter='^events$')
+    assert len(patterns) == 1 and patterns[0]['executions'] == 3, patterns
+    print('OK: Grafana returns real SELECT throughput, errors, latency and query patterns')
+
+
 def main():
-    dashboard = json.loads((ROOT / 'grafana/dashboards/clickhouse-ingestion-performance.json').read_text())
+    dashboard = grafana.provisioned_dashboard()
     try:
         execute(f'CREATE DATABASE {DATABASE}')
         execute(f'CREATE TABLE {DATABASE}.events (id UInt64) ENGINE=MergeTree PARTITION BY id % 2 ORDER BY id')
@@ -75,6 +94,7 @@ def main():
         assert {partition: sum(row['rows'] for row in parts if row['active'] and row['partition'] == partition)
                 for partition in ('0', '1')} == {'0': 2, '1': 3}, parts
         print('OK: Grafana returns individual parts totaling 2 and 3 active rows in the two partitions')
+        check_select_history(dashboard)
         execute(f"CREATE TABLE {DATABASE}.distributed AS {DATABASE}.events ENGINE=Distributed('test-cluster', '{DATABASE}', 'events', rand())")
         execute(f'SYSTEM STOP DISTRIBUTED SENDS {DATABASE}.distributed')
         execute(f'INSERT INTO {DATABASE}.distributed SETTINGS distributed_foreground_insert=0, prefer_localhost_replica=0 VALUES (3)')

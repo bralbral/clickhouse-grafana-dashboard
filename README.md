@@ -1,6 +1,6 @@
 # ClickHouse Cluster Monitoring
 
-A ready-to-use [Grafana dashboard](grafana/dashboards/clickhouse-ingestion-performance.json)
+Ready-to-import [Grafana dashboards by ClickHouse version](#compatibility)
 for ClickHouse clusters. Monitor node health, disk space, insert throughput
 and errors, parts and merges, running queries, background pools, and Distributed
 queues. The dashboard reads ClickHouse system tables across replicas using
@@ -68,18 +68,56 @@ part metadata. They are not a size history or the Grafana time range.
 
 | Component | Requirement |
 | --- | --- |
-| ClickHouse | **26.11+** on all monitored nodes. The test stack was verified on **26.11.5.8**. |
+| ClickHouse | Choose the dashboard for the server versions on **all monitored nodes**. Compose defaults to **26.11.5.8**. |
 | Grafana | Tested on **10.2.3**, the version pinned in Compose. |
 | Data source plugin | Official [ClickHouse data source for Grafana](https://grafana.com/grafana/plugins/grafana-clickhouse-datasource/), ID `grafana-clickhouse-datasource`, tested with **4.14.0**. |
 
-On an isolated **26.8.61.11** server, all 74 Grafana queries also passed,
-including the block-device charts. In earlier testing on **26.4.5.143**,
-**All parts** worked, but the four block-device charts failed with
-`UNKNOWN_IDENTIFIER` because `system.asynchronous_metric_log.key` is absent.
-ClickHouse [introduced keyed asynchronous metrics in 26.8](https://github.com/ClickHouse/ClickHouse/pull/115333).
-The legacy-name fallback in the charts still requires the `key` column to exist.
-These single-version tests do not establish compatibility for clusters that mix
-versions in the same `clusterAllReplicas` query.
+| ClickHouse version | Dashboard JSON | What differs |
+| --- | --- | --- |
+| **26.4–26.7** | [clickhouse-monitoring-26-4-to-26-7.json](grafana/dashboards/clickhouse-monitoring-26-4-to-26-7.json) | Block-device charts extract device names from `Block*_<device>`; no reference to `system.asynchronous_metric_log.key`. |
+| **26.8–26.11** | [clickhouse-ingestion-performance.json](grafana/dashboards/clickhouse-ingestion-performance.json) | Block-device charts use `key` with a fallback for suffixed metric names in the same table. This is the original dashboard UID. |
+| **26.12** | [clickhouse-monitoring-26-12.json](grafana/dashboards/clickhouse-monitoring-26-12.json) | Uses keyed metrics and splits live merges/mutations into `Running` and `WaitingForPoolSlot`; the details table shows the state of each task. |
+
+### Tested server builds
+
+| ClickHouse | Compared system tables | Grafana targets |
+| --- | ---: | ---: |
+| **26.4.5.143** | 30 | 74/74 |
+| **26.8.61.11** | 30 | 74/74 |
+| **26.11.5.8** | 30 | 74/74 |
+| **26.12.4.14** | 30 | 74/74 |
+
+Each build was checked on a separate single-node stack: 28 regression tests,
+smoke checks with real SELECT and INSERT activity, and all Grafana targets,
+including non-empty results from all four block-device charts. Schema snapshots
+cover the system tables used in panel SQL plus `system.asynchronous_metrics`.
+The range labels are not a claim that every patch release or a mixed-version
+cluster was tested. During a rolling upgrade across a schema boundary, use
+separate data sources and cluster definitions for each version group.
+
+### System-table differences
+
+- **26.8:** [`system.asynchronous_metric_log.key`](https://github.com/ClickHouse/ClickHouse/pull/115333)
+  is `LowCardinality(String)` and identifies a device; the matching live table
+  `system.asynchronous_metrics` gains `key_values`. Neither column exists in
+  the tested 26.4 build.
+- **26.12:** [`system.merges.state`](https://github.com/ClickHouse/ClickHouse/pull/140745)
+  is `Enum8('Running' = 0, 'WaitingForPoolSlot' = 1)`. A plain row count now
+  includes tasks waiting for a thread. `system.part_log.merge_reason` also adds
+  `TTLGroupByMerge`; the dashboard groups by that value without hard-coding the enum.
+- **26.12 log history:** The [asynchronous metric log codec change](https://github.com/ClickHouse/ClickHouse/pull/135375)
+  rotated `system.asynchronous_metric_log` to `system.asynchronous_metric_log_0`
+  in the test upgrade from 26.11.5.8 to 26.12.4.14. Old rows were preserved, but
+  the dashboards read only the current table. The introduction of `key` can
+  likewise rotate the log when upgrading from a pre-26.8 release.
+
+The parts inventory, Distributed queue (`is_blocked`) and SELECT history use
+columns that were available on all four tested builds; they use the same SQL
+in all three dashboard files.
+
+These variants cover **dashboards only**. The unchanged Block-device saturation
+alert requires the `key` column (26.8+); disable that rule for a pre-26.8 data
+source if you deploy the sample alerts there.
 
 Install the plugin before importing the dashboard manually. With Grafana
 10.2.3, use the **4.14** plugin series: plugin versions 4.15 and later require
@@ -94,11 +132,16 @@ docker compose --env-file .env.grafana up -d --wait
 ```
 
 Open the [dashboard](http://127.0.0.1:3000/d/clickhouse-ingestion-performance)
-and sign in with `admin` / `admin`. The `ClickHouse` data source, dashboard,
-and single-node `test-cluster` are provisioned automatically. If port 3000 is
-already in use, set `GRAFANA_PORT=3001` in `.env.grafana`. Ports bind to
-`127.0.0.1` by default. Do not use the test passwords for public or production
-access.
+and sign in with `admin` / `admin`. The `ClickHouse` data source, all three
+dashboards and the single-node `test-cluster` are provisioned automatically.
+When testing another ClickHouse version, set `CLICKHOUSE_IMAGE` to the desired
+version and `GRAFANA_DASHBOARD_UID` to the filename stem from the compatibility
+table. Test each version with separate Compose project volumes; do not start an
+older server against a newer server's data directory. Stop the previous test
+project before starting the next one (the services use fixed container names).
+If port 3000 is already in use, set `GRAFANA_PORT=3001` in `.env.grafana`.
+Ports bind to `127.0.0.1` by default. Do not use the test passwords for public
+or production access.
 
 Monitoring runs as `grafana_monitor`. The `test_admin` user is only for test DDL
 and `SYSTEM` commands inside the container. Data and logs remain in Docker
@@ -112,9 +155,9 @@ volumes after `docker compose --env-file .env.grafana down`. Adding `-v` removes
    node Grafana connects to must list the selected cluster in `system.clusters`
    and be able to reach its replicas. The accounts used for replica connections
    must also have read access to the required system tables.
-3. Go to **Dashboards → New → Import**, upload
-   [`clickhouse-ingestion-performance.json`](grafana/dashboards/clickhouse-ingestion-performance.json),
-   select the data source, and then select the appropriate `Cluster` on the dashboard.
+3. Go to **Dashboards → New → Import**, upload the JSON for the server version
+   from the [compatibility table](#compatibility), select the data source, and
+   then select the appropriate `Cluster` on the dashboard.
 
 For independent connections, import separate copies. Give each copy a unique
 top-level `uid` and `title`, and leave `id: null`. For example:
@@ -125,8 +168,8 @@ top-level `uid` and `title`, and leave `id: null`. For example:
 | `clickhouse-monitoring-prod-us` | `clickhouse-production-us` | `production-us` |
 
 The original filename and dashboard UID `clickhouse-ingestion-performance`
-are retained for existing installations. The title in Grafana is
-**ClickHouse cluster monitoring**.
+are retained for 26.8–26.11. All three default Grafana titles include the
+supported ClickHouse release range.
 
 ## Configure ClickHouse logging and permissions
 
@@ -259,16 +302,25 @@ UID. Deploy any logging XML or permission changes **before** updating the dashbo
 CLICKHOUSE_TEST_CONTAINER=clickhouse-test \
   python3 -m unittest discover -s scripts -p 'test_*.py'
 
-# Verify partition row counts, log collection, and the Distributed STOP/START audit.
+# Verify partition row counts, SELECT history, log collection, and the Distributed STOP/START audit.
 # This also populates the on-disk logs in a fresh test stack.
 python3 scripts/smoke_test_monitoring.py
 
 # Run all dashboard queries through Grafana, including collapsed sections:
-python3 scripts/check_grafana_dashboard.py
+REQUIRE_BLOCK_DEVICE_DATA=1 python3 scripts/check_grafana_dashboard.py
+
+# Capture table names, columns, types, sorting keys and codecs for comparison:
+python3 scripts/snapshot_system_schema.py > system-schema.json
+
+# After editing the canonical dashboard, regenerate the other importable files:
+python3 scripts/generate_grafana_dashboards.py
+python3 scripts/generate_grafana_dashboards.py --check
 ```
 
-Without `CLICKHOUSE_TEST_CONTAINER`, only offline tests run. For a non-default
-Grafana port, set `GRAFANA_URL`, for example `http://127.0.0.1:3001`.
+Without `CLICKHOUSE_TEST_CONTAINER`, only offline tests run. Set
+`GRAFANA_DASHBOARD_UID` in the shell for both Grafana scripts when checking a
+non-default variant. For a non-default Grafana port, set `GRAFANA_URL`, for
+example `http://127.0.0.1:3001`.
 `REQUIRE_BLOCK_DEVICE_DATA=1` makes the checker require actual rows from the
 I/O panels, not just successful queries. The smoke test is **for the test stack
 only**: it creates and removes its own `monitoring_smoke_*` database. It verifies

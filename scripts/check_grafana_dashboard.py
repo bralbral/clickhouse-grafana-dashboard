@@ -3,13 +3,14 @@
 import base64
 import json
 import os
-from pathlib import Path
 import sys
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 
 BASE = os.getenv('GRAFANA_URL', 'http://localhost:3000').rstrip('/')
+DEFAULT_UID = 'clickhouse-ingestion-performance'
 AUTH = base64.b64encode((os.getenv('GRAFANA_USER', 'admin') + ':' + os.getenv('GRAFANA_PASSWORD', 'admin')).encode()).decode()
 
 
@@ -28,8 +29,17 @@ def panels(items):
         yield from panels(panel.get('panels', []))
 
 
+def provisioned_dashboard():
+    uid = os.getenv('GRAFANA_DASHBOARD_UID', DEFAULT_UID)
+    response = request('/api/dashboards/uid/' + urllib.parse.quote(uid, safe=''))
+    if 'dashboard' not in response:
+        raise RuntimeError(f'Cannot load provisioned dashboard {uid}: {response}')
+    return response['dashboard']
+
+
 def main():
-    dashboard = json.loads((Path(__file__).resolve().parents[1] / 'grafana/dashboards/clickhouse-ingestion-performance.json').read_text())
+    dashboard = provisioned_dashboard()
+    print(f"Checking {dashboard['title']} ({dashboard['uid']})", flush=True)
     now = int(time.time() * 1000)
     failures = 0
     total = 0

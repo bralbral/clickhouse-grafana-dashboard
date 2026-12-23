@@ -9,6 +9,7 @@ from pathlib import Path
 import unittest
 
 from check_grafana_dashboard import panels
+from generate_grafana_dashboards import BLOCK_DEVICE_PANELS, MERGE_STATES_UID, variants
 
 
 DASHBOARD = Path(__file__).resolve().parents[1] / 'grafana/dashboards/clickhouse-ingestion-performance.json'
@@ -106,6 +107,25 @@ class DashboardTests(unittest.TestCase):
             sql = self.sql(panel_id)
             self.assertIn("if(key != '', key,", sql)
             self.assertIn('OR match(metric,', sql)
+
+    def test_version_variants_are_current_and_only_change_version_sensitive_panels(self):
+        uids = {self.dashboard['uid']}
+        titles = {self.dashboard['title']}
+        for expected in variants(self.dashboard):
+            uid = expected['uid']
+            with self.subTest(uid=uid):
+                exported = json.loads(DASHBOARD.with_name(uid + '.json').read_text(encoding='utf-8'))
+                self.assertEqual(exported, expected, 'Run scripts/generate_grafana_dashboards.py')
+                self.assertNotIn(uid, uids)
+                self.assertNotIn(exported['title'], titles)
+                uids.add(uid)
+                titles.add(exported['title'])
+                exported_panels = {p['id']: p for p in panels(exported['panels'])}
+                self.assertEqual(exported_panels.keys(), self.by_id.keys())
+                changed = {i for i in self.by_id if exported_panels[i] != self.by_id[i]}
+                self.assertEqual(changed, {4, 19} if uid == MERGE_STATES_UID else set(BLOCK_DEVICE_PANELS))
+                for i, p in exported_panels.items():
+                    self.assertEqual(p['gridPos'], self.by_id[i]['gridPos'])
 
     def test_pool_and_stop_observability_uses_real_states(self):
         self.assertIn('system.metrics', self.sql(88))

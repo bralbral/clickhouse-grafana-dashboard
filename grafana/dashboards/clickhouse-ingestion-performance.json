@@ -6760,7 +6760,8 @@
     ]
   },
   "timezone": "browser",
-  "title": "ClickHouse cluster monitoring",
+  "title": "ClickHouse cluster monitoring (26.8–26.11)",
+  "description": "ClickHouse 26.8–26.11 on all monitored nodes. Uses keyed block-device metrics. For ClickHouse 26.12, use the dashboard with merge states.",
   "uid": "clickhouse-ingestion-performance",
   "version": 1,
   "weekStart": ""

@@ -11,6 +11,7 @@ import subprocess
 import unittest
 
 from check_grafana_dashboard import panels
+from generate_grafana_dashboards import BLOCK_DEVICE_PANELS, LEGACY_UID, MERGE_STATES_UID
 
 
 DASHBOARD = Path(__file__).resolve().parents[1] / 'grafana/dashboards/clickhouse-ingestion-performance.json'
@@ -60,10 +61,12 @@ SELECT_HISTORY = {'query_log': """SELECT toStartOfMinute(now()) - INTERVAL 1 MIN
 class DashboardSQLTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.by_id = {p['id']: p for p in panels(json.loads(DASHBOARD.read_text())['panels'])}
+        cls.by_id = {}
+        for dashboard_path in (DASHBOARD, *(DASHBOARD.with_name(uid + '.json') for uid in (LEGACY_UID, MERGE_STATES_UID))):
+            cls.by_id[dashboard_path.stem] = {p['id']: p for p in panels(json.loads(dashboard_path.read_text(encoding='utf-8'))['panels'])}
 
-    def run_sql(self, panel_id, database='.*', table='.*', fixtures=None, empty=False):
-        sql = self.by_id[panel_id]['targets'][0]['rawSql']
+    def run_sql(self, panel_id, database='.*', table='.*', fixtures=None, empty=False, uid=DASHBOARD.stem):
+        sql = self.by_id[uid][panel_id]['targets'][0]['rawSql']
         for name, fixture in (FIXTURES if fixtures is None else fixtures).items():
             if empty:
                 fixture = f'SELECT * FROM ({fixture}) WHERE 0'
@@ -106,6 +109,34 @@ class DashboardSQLTests(unittest.TestCase):
         self.assertEqual(len(parts), 125)
         self.assertEqual({row['part_name']: (row['active'], row['rows']) for row in parts},
                          {f'p1_{i}': (i % 2, i + 1) for i in range(125)})
+
+    def test_block_devices_with_and_without_key_column(self):
+        samples = """SELECT toStartOfMinute(now()) - INTERVAL 1 MINUTE + toIntervalSecond(n) AS event_time,
+            metric_name, n * 10. AS value
+        FROM values('metric_name String', ('BlockReadBytes'), ('BlockWriteBytes'), ('BlockReadOps'),
+            ('BlockWriteOps'), ('BlockReadTime'), ('BlockWriteTime'), ('BlockActiveTime'),
+            ('BlockQueueTime'), ('BlockInFlightOps'))
+        ARRAY JOIN [0, 10] AS n"""
+        fixtures = {'asynchronous_metric_log': f"SELECT event_time, concat(metric_name, '_sda') AS metric, value FROM ({samples})"}
+        keyed = {'asynchronous_metric_log': f"SELECT event_time, metric_name AS metric, 'sda' AS key, value FROM ({samples})"}
+        for panel_id, count in zip(BLOCK_DEVICE_PANELS, (2, 2, 2, 3)):
+            with self.subTest(panel_id=panel_id):
+                old = self.run_sql(panel_id, fixtures=fixtures, uid=LEGACY_UID)
+                new = self.run_sql(panel_id, fixtures=keyed)
+                self.assertEqual(len(old), count)
+                self.assertEqual({row['series']: row.get('value', row.get('metric_value')) for row in old},
+                                 {row['series']: row.get('value', row.get('metric_value')) for row in new})
+                self.assertTrue(all(' sda ' in row['series'] for row in old), old)
+
+    def test_merge_stat_keeps_running_and_waiting_separate(self):
+        fixture = {'merges': """SELECT * FROM values(
+            'database String, table String, state Enum8(\\'Running\\'=0, \\'WaitingForPoolSlot\\'=1)',
+            ('test', 'events', 'Running'), ('test', 'events', 'WaitingForPoolSlot'),
+            ('test', 'events', 'WaitingForPoolSlot'), ('test', 'other', 'Running'))"""}
+        self.assertEqual(self.run_sql(4, database='^test$', table='^events$', fixtures=fixture, uid=MERGE_STATES_UID),
+                         [{'Выполняются': 1, 'Ждут поток': 2}])
+        self.assertEqual(self.run_sql(4, fixtures=fixture, empty=True, uid=MERGE_STATES_UID),
+                         [{'Выполняются': 0, 'Ждут поток': 0}])
 
     def test_select_throughput_counts_terminal_initial_queries(self):
         row, = self.run_sql(98, fixtures=SELECT_HISTORY)
